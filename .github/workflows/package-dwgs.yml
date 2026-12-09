@@ -1,0 +1,25 @@
+name: Package DWG samples for inspection
+on:
+  push:
+    branches:
+      - optimizacion-v58-exportacion-segura
+    paths:
+      - ".github/workflows/package-dwgs.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: write
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Upload comparison DWGs
+        uses: actions/upload-artifact@v4
+        with:
+          name: dwg-comparison-samples
+          path: |
+            LI-119-OTU_MAC-197 con detalles.dwg
+            LI-119-OTU_MAC-197 sin detalles.dwg
+          if-no-files-found: error
+          retention-days: 1
