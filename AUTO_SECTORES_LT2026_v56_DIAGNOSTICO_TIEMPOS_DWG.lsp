@@ -1,0 +1,11412 @@
+; AUTO_SECTORES_LT2026_v56_DIAGNOSTICO_TIEMPOS_DWG.lsp
+; REVISION v55 (2026-12-08):
+;   1) Corrige el error consp de v54: LAST devuelve el punto final; no se debe
+;      aplicar CAR al punto final en distancia/poligono ni en cruces de lados.
+;   2) Mantiene AFECTACIONES2 como fuente prioritaria de la afectacion.
+;   3) Si falta AFECTACIONES2, puede usar contornos cerrados de M_Pluma 0.10
+;      (polilinea o limite poligonal DXF de HATCH), vinculados al predio padre.
+;   4) La geometria secundaria se copia a una LWPOLYLINE temporal por sector;
+;      no modifica el DWG fuente ni convierte Predios_Afectados en afectacion.
+;   5) DV_GIS solo confirma relacion espacial; una linea abierta no crea area.
+;      Si falta un contorno cerrado compatible, la generacion se detiene de forma segura.
+; BASE: v54_CORRECCION_AFECTACIONES2_VIR.
+; REVISION v54 (2026-12-08):
+;   1) AFECTACION solo puede seleccionar polilineas cerradas de AFECTACIONES2.
+;      Predios_Afectados se usa unicamente como referencia para encontrar la
+;      interseccion hija y nunca como poligono de hatch/vertices/encuadre.
+;   2) Si la etiqueta cae dentro del predio pero fuera de la interseccion,
+;      vincula la AFECTACIONES2 que solapa ese predio; respaldo por distancia
+;      geometrica real a lados (no por bounding box). Si no hay candidata,
+;      falla de forma segura en vez de generar el plano del predio completo.
+;   3) Se conserva la visibilidad cartografica de Predios_Afectados y el resto
+;      del flujo de layouts, anotaciones, tablas, multilaminas y exportacion.
+; BASE: v53_JERARQUIA_VERTICES_A3.
+; REVISION v51 (2026-12-07):
+;   1) Las distancias pasan a una altura objetivo legible para A3 (1.00-1.15 mm
+;      desde 1:400; 0.82-1.00 mm en escalas menores), siempre subordinadas
+;      a los numeros de vertices con una diferencia minima del 40%.
+;   2) La deteccion de colisiones del MLeader amplia las cajas de etiquetas E/N,
+;      usa dimensiones conservadoras del MText y verifica la caja despues del
+;      desplazamiento; busca hasta 150 mm solo en Y y conserva X y puntas.
+; BASE: v50_ANCHO_TABLAS_CONTINUACION.
+; BASE: v49_TABLAS_MLEADER_LOCALIZADOR_JERARQUIA.
+; REVISION v49 (2026-12-07):
+;   1) La tabla de continuacion (26+ vertices) distribuye sus filas a lo largo
+;      de toda la altura util del viewport y amplia moderadamente letra/glifo.
+;   2) Los textos de ambos MLeader muestran siempre el codigo base del sector,
+;      sin sufijos internos de layout (_02, _03, etc.).
+;   3) El MLeader principal estima la caja del texto desde TextWidth/TextHeight
+;      y el extremo de las ramas; evita etiquetas GRILLA_COORD y hatch proyectado,
+;      ajustando solo Y y conservando fijas las puntas con rollback seguro.
+;   4) En el viewport 1:25,000 la cartografia negra pasa a gris ACI 8 y 0.13 mm;
+;      DV_GIS mantiene su azul y su grosor original.
+;   5) Los vertices quedan al menos 40% mayores que las distancias; se reduce
+;      primero la distancia, con minimo impreso de 0.70 mm.
+; BASE: v48_JERARQUIA_VERTICES_ESCALA_400.
+; BASE: v47_LIMPIEZA_TABLA_HALO_VERTICES.
+; REVISION v45 (2026-12-07):
+;   1) Hasta 25 vertices, el cuadro UTM permanece en la lamina cartografica.
+;      Desde 26 vertices, la lamina de mapa queda sin cuadro y se agrega una
+;      continuacion de tablas, con dos bloques consecutivos a ancho completo del viewport grande.
+;   2) La continuacion conserva el membrete/indice y el viewport 1:25,000;
+;      apaga el viewport grande y coloca las tablas dentro del viewport grande; el localizador y la leyenda
+;      permanecen en su zona independiente del layout.
+;   3) Las nuevas laminas se incluyen en las exportaciones PDF/DWG; los procesos
+;      finales de mapa no reactivan el viewport grande de la hoja de tablas.
+; BASE: v44_L53_KM20_VERTICES.
+; REVISION v44 (2026-12-07):
+;   1) La capa L53 queda por encima del hatch gris, pero debajo de la grilla
+;      del viewport y de los rótulos/marcas de kilometraje cada 20 m.
+;   2) Cada rótulo KM20 recibe una marca de punto (cruz + círculo) centrada
+;      exactamente en la coordenada de inserción de la progresiva original.
+;   3) Para escalas del viewport principal desde 1:400, los vértices
+;      ganan prioridad (mínimo 1.80 mm en papel) y las distancias se reducen
+;      a aprox. 40% de la altura base, con mínimo legible de 0.65 mm en A3.
+; BASE: v43_NOMBRE_FONDO_AREA_HA (fondo blanco completo del nombre y área en Ha).
+; REVISION v42 (2026-12-06):
+;   1) Agrega BG_84 a la lista blanca del viewport de ubicacion 1:25,000.
+;      El aislamiento final congelaba todas las capas y no descongelaba BG_84,
+;      por lo que sus polilineas desaparecian aunque BG_84_TEXTO estuviera separado.
+;   2) BG_84_TEXTO permanece fuera de la lista visible y se conserva oculto
+;      en el viewport pequeno. Las polilineas BG_84 quedan visibles.
+; BASE: v41_DISTANCIAS_SIEMPRE_LEGIBLES (incluye correccion de orientacion de
+;      distancias, BG_84_TEXTO separado y numeros de vertices ampliados),
+;      mas las correcciones DWG validadas en v39.
+; REVISION v39 (2026-12-06):
+;   1) Corrige la lectura del vector DXF 16 de VIEWPORT: se trata como punto 3D,
+;      no como tres grupos separados 16/26/36. Evita ABS/NUMBERP sobre una lista.
+;   2) Los DWG existentes solo se consideran validos si contienen la marca v39
+;      USERI1=3906, el numero esperado de layouts y todos los layouts del sector.
+;      Los DWG antiguos/sin marca se regeneran en lugar de conservarse por tamaño.
+;   3) La exportacion DWG captura errores y no interrumpe la continuacion de AUTO_TODO.
+;   4) La marca se escribe solo en la copia temporal, nunca en el dibujo maestro.
+; FUNCION BASE v38:
+;   - DWG independiente por sector; Modelo recortado por la union de viewports.
+;   - Entidades que cruzan el limite se conservan completas.
+;   - Se respetan visibilidad global y capas congeladas por viewport (DXF 331).
+;   - Se conservan todos los layouts del sector y se elimina el resto.
+;   - PDF y DWG se verifican por separado; la limpieza requiere ambos validos.
+; AUTO_SECTORES_LT2026_v37_ESCALA_TABLA_LADO.lsp (base)
+; REVISION v35 (sobre v34):
+;   1) Fondo blanco opaco detras del texto ESCALA del plano y del localizador.
+;   2) Etiqueta "ESCALA: 1/25,000" en la esquina inferior derecha del viewport pequeno.
+;   3) Colores VP del localizador: cartografia negra (ACI 7), DV_GIS azul (ACI 5);
+;      Multileader en Papel permanece con su color propio.
+;   4) Numeros de vertices ampliados y circulos/textos enviados al frente del hatch gris.
+;   5) Kilometrajes filtrados desde C-ROAD-STAN-MAJR, al mismo tamano que vertices.
+;
+; REVISION v34 (sobre v33):
+;   1) Escalas comerciales redondeadas, seleccionadas independientemente por interseccion.
+;   2) Corrige el factor 1000 del denominador; evita ESCALA 1/0 y escalas fraccionarias.
+;   3) El cuadro UTM se dibuja directamente en Espacio Papel, no mediante mapeo de Modelo.
+;   4) Refuerza aislamiento del viewport pequeno y genera leader por interseccion.
+;   5) Oculta HATCH originales de AFECTACIONES2 y muestra copias de sus polilineas 3D.
+;   6) Restablece el orden visual: hatch gris y contorno negro sobre el contexto cartografico.
+;   7) Limpia textos heredados del viewport de localizacion y recrea el nombre una sola vez.
+;   8) Los textos de vertices usan un estilo dedicado Arial Bold (arialbd.ttf).
+;   9) Los tamanos de vertices/distancias se recalculan por interseccion y escala;
+;      los vertices se limitan a 0.95-1.70 mm y las distancias son menores.
+;  10) La tabla UTM redistribuye el ancho para dar mas espacio a Este/Norte y
+;      muestra el resumen en orden: area total, area afectada, perimetro afectado.
+;  11) Se copian solo MTEXT validos de C-ROAD-STAN-MAJR dentro de cada viewport;
+;      se convierten a negro, altura igual a vertices y filtro 68+750/770/790...
+;
+; REVISION v31:
+;   1) Se elimina el limite de escala 1:1000. Se calcula un denominador comun
+;      suficiente para la mayor geometria afectada individual, no para el bbox global.
+;   2) Una lamina/PDF por cada polilinea afectada independiente: no se tesela
+;      el bounding box total en una cuadrícula artificial.
+;   3) Cada lamina se centra en su propia geometria y recibe su cuadro UTM
+;      regenerado exclusivamente con los vertices de esa geometria.
+;   4) El viewport de localizacion conserva CODIGO en su Multileader; el nombre
+;      del sector se dibuja aparte, sin prefijo, fuera del leader y con fondo blanco.
+; REVISION v30 (sobre v29):
+;   1) Prioriza papel A3 en el ploteo (usa el medio A3 disponible del PC3).
+;   2) Mantiene una lamina por poligono afectado; la escala no tiene limite 1:1000.
+;   3) Diferencia los rótulos: viewport principal = AREA AFECTADA;
+;      viewport de localizacion = CODIGO + nombre del SECTOR.
+;   4) Numeros de vertices un poco mayores que las cotas de lados.
+;   5) Prepara capas de vivienda por sector y tramado ANSI31 cuando existan
+;      polilineas cerradas en la capa Viviendas.
+;   6) Copia predios colindantes completos desde una capa predial configurable,
+;      con contorno verde fino, excluyendo los predios que contienen afectaciones.
+;   7) v30 dividia por paneles de una cuadrícula; v31 reemplaza ese criterio
+;      por una lamina por geometria afectada individual, sin limite fijo de escala.
+;   8) Incluye DIAG_CAPAS_PLANOS para identificar capas fuente, eje vial y bloques.
+; REVISION v29 (sobre v28):
+;   1) PROG. INICIAL / PROG. FINAL: reconoce tags con/sin puntos o espacios,
+;      conserva el valor CSV, normaliza km + progresiva y reduce solo esas alturas.
+;   2) TITULARES: nombres en lineas independientes, texto al 78% y columnas MText
+;      desactivadas para evitar que los dos titulares se mezclen.
+;   3) El par VEGA DE EUSTAQUIO SEGUNDA I. / EUSTAQUIO ZAVALETA AUSBERTO ALEJANDRO
+;      queda expresamente separado en dos renglones.
+;
+; REVISION v28 (sobre v27):
+;   1) Actualiza tambien la segunda Multileader colocada en el viewport pequeno vpUbic.
+;   2) La identifica por su caja de seleccion dentro del rectangulo fisico del viewport,
+;      dando prioridad al texto AFECTADA y al color rojo si existen varias anotaciones.
+;   3) Calcula las puntas con la transformacion WCS->DCS->PSDCS especifica de vpUbic,
+;      para que cada llamada termine en el centro de cada relleno gris.
+;   4) Actualiza el texto al final como "AREA AFECTADA: <codigo del layout>".
+;   5) Si no hay una candidata unica en ese viewport, informa y no modifica otra entidad.
+;
+; La Multileader principal y el resto de AUTO_TODO, hatch, tabla, grilla, exportacion
+; PDF y limpieza se conservan de la version v27.
+;
+; REVISION v19 (sobre v18):
+;   1) AUTO_TODO conserva la capa HATCH dinamica de cada sector al reaplicar VPLAYER;
+;      antes descongelaba AUTO_AFEC_HATCH (capa generica), ocultando AUTO_SEC_<codigo>_HATCH.
+;   2) FILLMODE=1 para que los HATCH SOLID se muestren y se tracen rellenos.
+;   3) Preguntas Si/No normalizadas sin distinguir mayusculas/minusculas.
+;   4) Si se elige borrar tras PDF, solo despues de verificar el PDF se elimina el layout
+;      y las entidades generadas de ese sector: poligono, hatch, vertices, cuadro guia,
+;      numeros, distancias, tabla y grilla. Se conservan las fuentes GIS originales.
+;   5) El borrado de objetos y capas se informa y queda registrado por sector.
+;
+; REVISION v18 (sobre v17):
+;   1) EXPORTAR_PDFS ya NO reconstruye el sector en TEMP_EXPORT_PDF. Exporta directamente
+;      el layout existente cuyo nombre coincide con el CODIGO del CSV; conserva al 100%
+;      los viewports, tabla, mascara, grilla, membrete y escalas ya generadas por AUTO_TODO.
+;   2) Corrige la secuencia de -PLOT: tras el PC3 responde SI a "Write plot to a file?",
+;      luego entrega la ruta PDF, NO guarda cambios accidentales al layout y confirma plot.
+;   3) Comprueba que cada PDF exista y tenga tamaño mayor que cero; el reporte distingue
+;      layout inexistente de error de ploteo. No limpia, modifica ni recrea layouts.
+;
+; REVISION v17 (sobre v16):
+;   1) Elimina FBOUNDP (no existe en AutoLISP) que abortaba PROBAR_SECTOR justo
+;      antes de ajustar/apagar el viewport CUADROS y antes de crear la mascara en Papel.
+;   2) Carga Visual LISP y configura PlotViewportsFirst mediante COM con manejo
+;      explicito de errores; verifica el valor TRUE antes de seguir.
+;   3) No continua con la tabla final si no se confirma el orden de trazado; evita
+;      dejar una tabla temporal en Modelo aparentando que la mascara no funciona.
+;   4) Aumenta los textos del viewport principal: vertices 2.5 mm y distancias 2.1 mm.
+;
+; REVISION v16 (sobre v15):
+;   1) Corrige el orden de trazado: los viewports van primero y el Espacio Papel al final.
+;      La version anterior hacia lo contrario y dejaba el mapa por encima de la tabla.
+;   2) Crea siempre un SOLID vectorial blanco truecolor en Espacio Papel, debajo de
+;      lineas y textos; ya no depende de WIPEOUT ni de un driver raster.
+;   3) Activa el PViewport mediante ActivePViewport antes de cambiar Height/Center,
+;      y restaura el viewport activo anterior.
+;   4) Apaga CUADROS con Display y DXF 68=0, verificando el resultado.
+;   5) Redimensiona tambien el contorno de recorte grupo 340 cuando existe.
+;
+; v34 (2026-12-06):
+;   1) Anotaciones de vertices y distancias regeneradas por lamina con la escala
+;      propia de cada interseccion; evita textos gigantes al reutilizar escalas distintas.
+;   2) Numeros de vertices en estilo de fuente negrita dedicado.
+;   3) Alturas adaptativas: vertices segun longitud impresa de lados adyacentes;
+;      distancias segun longitud de cada lado, con minimos/maximos legibles.
+;   4) Tabla mas legible: ancho de texto compacto, columnas redistribuidas y resumen
+;      en orden AREA TOTAL, AREA DE AFECTACION, PERIMETRO DE AFECTACION.
+;   5) Copia MText de C-ROAD-STAN-MAJR al viewport principal por lamina, en negro,
+;      a la misma altura de vertices y filtrados cada 20 m (anclaje 68+750, 68+770...).
+; REVISION v37 (2026-12-06):
+;   1) Sube la etiqueta ESCALA del viewport pequeno sin desplazarla hacia la izquierda:
+;      margen vertical propio de 3.50 mm, conservando el margen derecho.
+;   2) Compacta los valores de la columna LADO (10-11, sin espacios) sin reducir
+;      la altura de texto de la tabla, y ensancha esa columna a costa de pequenos
+;      ajustes en columnas numericas que conservan su altura y alineacion.
+;
+; REVISION v36 (2026-12-06):
+;   1) Numeros de vertices y distancias usan exactamente la altura impresa de los
+;      valores numericos de la tabla de esa lamina; la tabla no se modifica.
+;   2) Multileader principal en dos lineas: "AREA AFECTADA:" + codigo del plano.
+;   3) Reordena al final de la preparacion de cada hoja: HATCH gris, contorno negro,
+;      circulos de vertices y, finalmente, textos de vertices/distancias al frente.
+;      Esta ultima pasada se ejecuta despues de la finalizacion de capas/viewports.
+; =====================================================================
+; =====================================================================
+; =====================================================================
+ ; REVISION v13 (sobre v12):
+;   1) Reconoce como viewport de tabla tanto AUTO_VP_TABLA como la capa CUADROS.
+;      Se prioriza CUADROS, que es el viewport que queda en la plantilla del usuario.
+;   2) Ajusta la altura fisica del viewport elegido a la altura real de la tabla,
+;      conserva el borde superior y recalcula la vista al mismo ancho/alto.
+;   3) Coloca una mascara WIPEOUT blanca en Papel debajo de las lineas/textos de la
+;      tabla y por delante del contenido del viewport; las lineas del Modelo quedan
+;      tapadas incluso si siguen activas o hay capas que VPLAYER no consigue aislar.
+;   4) La mascara cubre tambien el margen interno del viewport para evitar que se
+;      filtren trazos en los bordes. WIPEOUTFRAME=0 evita un contorno impreso.
+;   5) Ya no elimina el viewport de tabla: lo conserva, redimensiona y enmascara.
+;
+; REVISION v12 (sobre v11):
+;   1) El viewport de la tabla se usa solo para leer ubicacion/ancho y despues se ELIMINA.
+;      Ningun MVIEW queda debajo de la tabla mostrando entidades del Modelo.
+;   2) Se limpia toda el area reservada en Papel antes de redibujar la tabla, incluyendo
+;      residuos en capas antiguas o en la capa 0.
+;   3) La polilinea cian AUTO_AFEC_CUADRO / AUTO_SEC_*_CUADRO se regenera con los limites
+;      exactos de la tabla compacta; el borde inferior queda en la ultima fila.
+;   4) Si se vuelve a ejecutar FULLPP_AUTO, recupera la posicion de la tabla existente
+;      aunque ya no haya viewport y la reemplaza en el mismo sitio.
+;
+; REVISION v10 (sobre v9):
+;   1) vpTabla se redimensiona fisicamente a la proporcion exacta de cada tabla,
+;      manteniendo fija la esquina superior y sin dejar marco/espacio vacio debajo.
+;   2) Aislamiento reforzado de vpTabla: cambia temporalmente CLAYER antes de congelar
+;      todas las capas, para que la capa 0 u otra capa actual no filtre geometria.
+;   3) Alturas de numeros y distancias aumentadas ligeramente (aprox. 11-13%).
+;   4) Angulos DMS con minutos/segundos de dos digitos y cierre angular corregido
+;      para que la suma por poligono sea exactamente (n-2)*180 grados.
+;
+; REVISION v9 (sobre v8):
+;   1) vpTabla muestra exclusivamente la capa de la tabla propia (no capa 0 ni guia).
+;   2) Tabla UTM compacta, a todo el ancho, con columna de angulos interiores DMS.
+;   3) Angulos solo en tabla; no se dibujan en el plano.
+;   4) Textos/filas de tabla mas ajustados y viewport encajado a su altura real.
+;
+; CAMBIOS v7 (sobre v6):
+;   1) AJUSTAR_FULLPP: al achicar los textos tambien los acerca al vertice / lado
+;      (escalado proporcional respecto al vertice o punto medio del lado).
+;   2) Capa DISTANCIA incluida: se achica en AJUSTAR_FULLPP y se descongela en el
+;      viewport principal (antes quedaba congelada por VPLAYER).
+;   3) ENCAJAR_TABLA / AJUSTAR_FULLPP: la esquina superior de la tabla coincide con la
+;      esquina superior del cuadro de tabla (viewport de MARCAR_CUADRO_TABLA).
+;   4) Textos en NEGRO: AJUSTAR_FULLPP los pone en negro y el comando nuevo
+;      TEXTOS_NEGRO lo hace en Modelo (capas FULLPP o todos los textos).
+;   5) EXPORTAR_PDFS: encaja la tabla en vpTabla antes de plotear y nombra cada PDF
+;      con el codigo (= nombre del layout). Comando nuevo EXPORTAR_LAYOUTS: un PDF por
+;      layout existente, con el nombre del layout.
+;   6) Viewport de ubicacion (1/25,000): VERTICES, ANGULOS, DISTANCIA y DATOS_TECNICOS
+;      congeladas (ya no sale la mancha negra de la tabla).
+;   7) Grilla de coordenadas E/N en el Espacio Papel (capa GRILLA_COORD): automatica al
+;      generar/exportar/ajustar y con el comando GRILLA_COORD.
+;   8) AJUSTAR_FULLPP: lineweight fino (*TEXTO_LW*) en los textos para que no se vean en negrita.
+; ---------------------------------------------------------------------
+; AUTO_SECTORES_LT2026_v6.lsp (base)
+; Base probada de v4 + Integracion completa con FULLPP (AutoCAD LT 2026 ES/EN)
+;   - Mantiene intacto todo el motor que funcionaba bien en v4:
+;       * Lectura de CSV (separador |, con autodeteccion ; / , de respaldo)
+;       * Prioridad de poligonos (incluidas 3D Polylines) en AFECTACIONES2
+;       * Polilinea 2D normal cerrada verde #139B48 + Hatch solido gris #939598
+;       * Aislamiento VPLAYER estricto (DV_GIS, L53, polilinea, hatch)
+;       * Membrete completo (14 atributos reales) + Textos sueltos (TITULARES, ESCALA)
+;       * PROBAR_SECTOR (por defecto fila 2, clona sin sobreescribir plantilla)
+;       * GENERAR_LAYOUTS (con 2da pasada VPLAYER) y EXPORTAR_PDFS
+;   - SOLUCION COMPLETA PARA FULLPP (2 problemas resueltos):
+;       1) Genera en Espacio Modelo, al lado del poligono verde 2D (fuera de vpMain),
+;          el rectangulo guia cian para la tabla (capa no imprimible), vinculado
+;          a un viewport dedicado de tabla (capa AUTO_VP_TABLA, no imprimible).
+;          Pre-crea y configura VPLAYER para VERTICES, ANGULOS y DATOS_TECNICOS:
+;            - vpMain  muestra: DV_GIS, L53, polilinea verde, hatch, VERTICES, ANGULOS
+;            - vpTabla muestra: DATOS_TECNICOS (y rectangulo guia no imprimible)
+;       2) Comando AJUSTAR_FULLPP: corrige automaticamente las letras/numeros
+;          gigantes de FULLPP en VERTICES y ANGULOS a altura exacta en mm de papel
+;          segun la escala 1/S del sector, y encaja automaticamente vpTabla
+;          al cuadro generado en DATOS_TECNICOS.
+; 100% AutoLISP estandar - Compatible con AutoCAD LT 2026 (ES / EN)
+; =====================================================================
+; COMANDOS DISPONIBLES:
+;   MARCAR_CUADRO_TABLA   -> (1 sola vez) Marca con 2 clics el cuadro de tabla en plantilla
+;   PROBAR_SECTOR         -> Prueba 1 sector (clona layout, genera poligono + rectangulo guia)
+;   IR_FULLPP             -> Salta a Modelo centrado en poligono verde + rectangulo guia
+;   AJUSTAR_FULLPP        -> Escala textos gigantes de VERTICES/ANGULOS y encaja tabla DATOS_TECNICOS
+;   ENCAJAR_TABLA         -> Encuadre manual (2 clics) del viewport de tabla si deseas retocar
+;   GENERAR_LAYOUTS       -> Clona layouts aislando cada sector con VPLAYER
+;   EXPORTAR_PDFS         -> Exporta PDFs directos limpiando cada sector
+;   AUTO_TODO             -> TODO automatico por sector: layout + FULLPP + ajuste + grilla + PDF (101 sectores)
+;   TEXTOS_NEGRO          -> Pone en color negro los textos de FULLPP (o todos los del Modelo)
+;   GRILLA_COORD          -> Dibuja grilla de coordenadas (E / N) sobre el viewport principal
+;   EXPORTAR_LAYOUTS      -> Un PDF por layout (nombre = layout), tal como tienes cada layout
+ ;   LIMPIAR_AUTO_SECTORES -> Borra polilineas 2D, hatches, cuadros guia y vertices automaticos
+;   LIMPIAR_SECTOR_GENERADO -> Limpia objetos de un sector AUTO_SEC_<codigo> (sin tocar GIS)
+; =====================================================================
+
+;; ---------------- CONFIGURACION EDITABLE ----------------
+(setq *LAYOUT_BASE*      "Layout1-Plano_0067")
+(setq *CAPA_ETIQUETAS*   "P_AFECTAD4Anno")
+(setq *CAPA_AFECT_PRI*   "AFECTACIONES2")
+(setq *CAPA_HATCH_AFECT_FALLBACK* "M_Pluma 0.10")
+(setq *AS_DVGIS_INDEX* nil)
+(setq *CAPA_POLIGONOS*   "AFECTACIONES2,Predios_Afectados")
+(setq *BLOQUE_MEMB*      "MEMBRETE")
+;; Ajustes exclusivos del rotulo; no afectan textos del mapa ni de la tabla.
+(setq *MEMBRETE_PROG_MM*       1.35)  ; Altura fija de progresivas en mm de papel
+(setq *TITULARES_NOMBRE_SCALE* 0.78)  ; Nombres al 78% del encabezado TITULARES
+
+;; Requisitos nuevos de presentacion
+(setq *ESCALA_MAX_VP*      nil) ; Sin limite maximo de escala
+(setq *A3_FORZAR*          T)      ; Seleccionar medio A3 del PC3 al exportar
+(setq *A3_MEDIA_PREFERIDA* "ISO_A3")
+(setq *CAPA_VIVIENDAS*     "Viviendas")
+(setq *VIVIENDAS_HATCH*    T)
+(setq *VIVIENDAS_HATCH_SCALE* 1.0)
+(setq *VIVIENDAS_HATCH_ANG*   45.0)
+(setq *VIVIENDAS_BORDE_LW*    25)  ; 0.25 mm, borde ligeramente mas grueso
+(setq *CAPAS_PREDIOS_COMPLETOS* '("PREDIOS" "PREDIOS_COMPLETOS" "PREDIOS_CATASTRALES" "NACIONAL_01" "NACIONAL" "PARCELAS" "LOTES"))
+(setq *CAPA_EJE_VIA*      "L53") ; Capa candidata; verificar que represente el eje vial
+
+(setq *PLOTTER_PDF*      "DWG To PDF.pc3")
+
+;; Capas fijas que SIEMPRE quedan visibles en el viewport principal
+(setq *CAPAS_FIJAS_VP*   '("DV_GIS" "L53"))
+;; Si necesitas agregar alguna capa extra visible (ej. grilla), agregala aqui:
+(setq *CAPAS_EXTRA_VP*   '())
+
+;; Capas legacy de FULLPP externo: no se muestran en los nuevos layouts
+(setq *CAPAS_FULLPP_MAPA*  nil)
+;; Capas legacy de FULLPP externo: no se muestran en los nuevos layouts
+(setq *CAPAS_FULLPP_OCULTAS* '("ANGULOS"))
+(setq *CAPAS_FULLPP_TABLA* nil)
+;; Capas de FULLPP que NO deben verse en el viewport de ubicacion (1/25,000)
+;; (a esa escala la tabla y los textos se ven como una mancha negra)
+(setq *CAPAS_UBIC_OCULTAS* '("VERTICES" "ANGULOS" "DISTANCIA" "DATOS_TECNICOS" "BG_84_TEXTO"))
+;; En el viewport de localizacion se muestran unicamente capas cartograficas limpias.
+;; No se incluye AFECTACIONES2 para evitar que sus HATCH de origen se impriman.
+(setq *CAPAS_UBIC_VISIBLES* '("DV_GIS" "L53" "BG_84" "PREDIOS AFECTADOS"
+                                "PREDIOS_AFECTADOS" "Predios_Afectados"))
+(setq *AS_LAST_AFECT3D_LAYER* nil)
+
+;; Capas temporales usadas en PROBAR_SECTOR y EXPORTAR_PDFS
+(setq *CAPA_POLY2D*      "AUTO_AFEC_POLY2D")
+(setq *CAPA_HATCH*       "AUTO_AFEC_HATCH")
+(setq *CAPA_VERTICES*    "AUTO_AFEC_VERT")
+(setq *CAPA_CUADRO_GUIA* "AUTO_AFEC_CUADRO")
+
+;; Capa del Viewport del Cuadro de Datos Tecnicos en Paper Space (no imprimible)
+(setq *CAPA_VP_TABLA*    "AUTO_VP_TABLA")
+(setq *CAPA_VP_TABLA_ALT* "CUADROS") ; capa de viewport de tabla presente en la plantilla del usuario
+(setq *CAPA_VP_TABLA_VACIA* "AUTO_TABLA_VP_VACIA") ; capa vacia para apagar el contenido del viewport
+
+;; Rectangulo guia en Espacio Modelo para FULLPP (T = activar, nil = desactivar)
+(setq *MOSTRAR_CUADRO_GUIA* T)
+(setq *CUADRO_COLOR_ACI*    4)              ; Cian en pantalla (capa no imprimible)
+(setq *TABLA_ANCHO_MM*      115.0)          ; Ancho respaldo (mm) si aun no creaste vpTabla
+(setq *TABLA_ALTO_MM*       75.0)           ; Alto respaldo (mm) si aun no creaste vpTabla
+(setq *BLOQUEAR_VP_TABLA*   T)              ; Bloquear vpTabla tras encuadrar
+
+;; Alturas de texto en PAPEL (mm) por defecto al ejecutar AJUSTAR_FULLPP
+(setq *FULLPP_VERT_MM*   1.8)               ; Vertices (P1, P2...) en mm de papel
+(setq *FULLPP_ANG_MM*    1.5)               ; Angulos en mm de papel
+(setq *FULLPP_DIST_MM*   1.5)               ; Distancias (capa DISTANCIA) en mm de papel
+(setq *FULLPP_REESCALAR_POS* T)             ; T = al achicar, acerca cada texto a su vertice / lado
+(setq *DIST_LADO*            "FUERA")      ; Textos de DISTANCIA: "FUERA" o "DENTRO" de la poligonal
+(setq *DIST_OFFSET_H*        0.75)         ; Separacion del centro del texto al lado (x altura del texto)
+(setq *AS_DISTUSED*          nil)          ; (interno) lados que ya tienen su texto de distancia
+(setq *FULLPP_RADIO_MAX*     12.0)          ; Un texto mas lejos que (12 x su altura) de la
+                                            ; poligonal se considera de otro sector y se ignora
+
+;; Lineweight de los textos que procesa AJUSTAR_FULLPP (centesimas de mm: 9=0.09, 13=0.13, 18=0.18)
+;; nil = no tocar el lineweight
+(setq *TEXTO_LW*         13)
+
+;; Grilla de coordenadas en el Espacio Papel sobre el viewport principal
+(setq *GRILLA_ACTIVA*    T)                 ; T = dibujar grilla al generar/exportar sectores
+(setq *CAPA_GRILLA*      "GRILLA_COORD")
+(setq *GRILLA_MM*        60.0)              ; Separacion deseada entre lineas (mm de papel)
+(setq *GRILLA_INTERVALO* nil)               ; nil = automatico | numero = metros fijos (ej. 100.0)
+(setq *GRILLA_TXT_MM*    2.0)               ; Altura del texto de coordenadas (mm de papel)
+
+;; ---------------- AUTO_TODO: como se ejecuta FULLPP en cada sector ----------------
+;; AUTO_TODO usa FULLPP_PROPIO y no abre la ventana de dialogo del FULLPP externo.
+;; Los argumentos siguientes se conservan solo por compatibilidad con versiones previas.
+;; nil  = MODO MANUAL (recomendado)
+;; lista = MODO AUTOMATICO: se envian estas respuestas a FULLPP sin intervenir. Elementos:
+;;        'POLY = poligono verde | 'RECT = cuadro cian | 'RECT_TL = esquina sup-izq del cuadro
+;;        'RECT_BL = esquina inf-izq | 'RECT_CEN = centro del cuadro | 'POLY_CEN = centro del poligono
+;;        'ENTER = Enter | "texto" = texto literal
+;;        Ejemplo: (setq *FULLPP_ARGS* '(RECT POLY ENTER))
+(setq *FULLPP_ARGS*      nil)
+(setq *FULLPP_CMD*       "FULLPP")          ; nombre del comando de FULLPP
+(setq *FULLPP_VLX*       nil)               ; ruta completa de FULLPP2020.VLX si hay que cargarlo
+                                            ; ej. "C:/LISP/FULLPP2020.VLX"  (nil = buscarlo en rutas de soporte)
+(setq *AUTO_PARAR_SI_FALLA* T)              ; T = detener AUTO_TODO si FULLPP no genera nada en 2 sectores seguidos
+(setq *AS_FULLPP_LASTMSG*   nil)            ; (interno) ultimo mensaje de la linea de comandos tras FULLPP
+(setq *FULLPP_PRESELECT* T)                 ; T = deja seleccionados poligono y cuadro antes de llamar a FULLPP
+(setq *AS_BATCH_NEXT*    nil)               ; (interno) fila desde la que continuar AUTO_TODO
+(setq *AUTO_AISLAR_SECTOR* T)              ; T = oculta temporalmente los poligonos de otros sectores mientras corres FULLPP
+(setq *AS_ISOLADO*       nil)               ; (interno)
+(setq *AS_BATCH_ACTIVO*  nil)               ; (interno) T mientras corre AUTO_TODO (evita regeneraciones inutiles)
+;; Equipos lentos: AUTO_TODO trabaja de a UN sector a la vez, sin plot en segundo plano,
+;; sin regeneraciones globales, y guarda el DWG cada N sectores (nil = no guardar)
+(setq *AUTO_GUARDAR_CADA* 10)
+
+;; Textos en negro (AJUSTAR_FULLPP y TEXTOS_NEGRO)
+(setq *TEXTOS_A_NEGRO*   T)                 ; T = AJUSTAR_FULLPP tambien pone los textos en negro
+(setq *CAPAS_TEXTO_NEGRO* '("VERTICES" "ANGULOS" "DISTANCIA" "DATOS_TECNICOS"))
+
+;; Encaje de la tabla en su viewport: esquina superior que se pega al cuadro
+;; "IZQ" = esquina superior izquierda | "DER" = superior derecha | "CEN" = centrado (como v6)
+(setq *TABLA_ANCLA*      "IZQ")
+(setq *TABLA_MARGEN_MM*  1.0)               ; Holgura (mm de papel) entre la esquina y el borde del cuadro
+
+;; Estilo de la polilinea 2D normal (color verde exacto de la leyenda #139B48)
+(setq *POLY_COLOR_ACI*   94)                ; Aproximado indexado
+(setq *POLY_TRUECOLOR*   1284936)           ; Exacto #139B48 (RGB 19,155,72)
+(setq *POLY_LWEIGHT*     30)                ; 0.30 mm en impresion (DXF 370)
+
+;; Estilo del sombreado gris solido exacto #939598 -> RGB(147,149,152) = 9672088
+(setq *MOSTRAR_HATCH*    T)
+(setq *HATCH_COLOR_ACI*  252)
+(setq *HATCH_TRUECOLOR*  9672088)           ; Exacto #939598 (RGB 147,149,152)
+(setq *AS_LAST_HATCH_POLYS* nil)            ; (interno) poligonos con HATCH SOLID creado en el sector actual
+
+;; Vertices numerados automaticos: nil por defecto para usar tu LISP "FULLPP"
+(setq *MOSTRAR_VERT*     nil)
+(setq *VERT_COLOR_ACI*   7)
+(setq *VERT_TEXT_MM*     1.4)
+(setq *VERT_OFFSET_MM*   1.6)
+(setq *VERT_DOT_MM*      0.35)
+(setq *VERT_MIN_DIST*    0.02)
+(setq *VERT_INICIO*      "SUR")
+
+;; Modo de encuadre del plano principal: "AFECTACION" o "PREDIO"
+(setq *MODO_ENCUADRE*    "AFECTACION")
+
+;; Margen alrededor del poligono (1.30 = 30% de aire alrededor)
+(setq *MARGEN_ENCUADRE*  1.30)
+
+;; Ventana minima en metros en Espacio Modelo
+(setq *MIN_VENTANA_M*    15.0)
+
+;; Escalas comerciales permitidas (1/S), sin limite superior.
+;; AS:pick-scale calcula denominadores mayores cuando la geometria lo requiere.
+(setq *ESCALAS_STD* '(10 15 20 25 30 40 50 60 75 80 100 125 150 200 250 300
+                      400 500 600 750 800 1000 1250 1500 2000 2500 3000 4000
+                      5000 6000 7500 8000 10000 12500 15000 20000 25000 30000
+                      40000 50000 60000 75000 80000 100000 125000 150000 200000
+                      250000 300000 400000 500000 600000 750000 800000 1000000
+                      1250000 1500000 2000000))
+
+;; Escala fija del viewport de ubicacion (VP secundario)
+(setq *ESCALA_UBIC*      25000.0)
+
+;; Fecha fija para el membrete ("" = conserva la fecha actual de la plantilla)
+(setq *FECHA_PLANO*      "")
+
+;; Nombre esperado del CSV en la misma carpeta del DWG
+(setq *CSV_DEFAULT*      "SECTORES_101_LIMPIO.csv")
+
+;; Estado interno del ultimo sector trabajado (usado por IR_FULLPP y AJUSTAR_FULLPP)
+(setq *AS_LAST_LAYOUT*   nil)
+(setq *AS_LAST_CODE*     nil)
+(setq *AS_LAST_SCALE*    nil)
+(setq *AS_LAST_POLYBOX*  nil)
+(setq *AS_LAST_RECTBOX*  nil)
+
+;; ---------------- FULLPP PROPIO (sin dialogo externo) ----------------
+(setq *FULLPP_PROPIO*       T)
+(setq *CUSTOM_VERT_MM*      1.70)      ; Numeros de vertices, mm en papel
+(setq *CUSTOM_DIST_MM*      1.45)      ; Cotas de lados, mm en papel (menores que vertices; v53)
+(setq *CUSTOM_CIRC_MM*      0.80)      ; Radio del circulo de vertice en papel (mm)
+(setq *CUSTOM_TABLE_MM*     2.00)      ; Altura compacta de valores de tabla en papel (mm)
+(setq *AS_PP_FILL_TABLE_HEIGHT* nil)      ; T solo para tablas de continuacion: ocupa toda la altura util.
+(setq *AS_PP_TABLE_TEXT_SCALE* 1.0)       ; Escala tipografica temporal de la tabla.
+(setq *AS_PP_TABLE_WIDTH_FACTOR* 0.74)   ; Factor horizontal base de glifo de tabla.
+(setq *CUSTOM_TABLE_HEAD_MM* 2.10)     ; Altura compacta de encabezados en papel (mm)
+(setq *CUSTOM_START*        "SUR")
+(setq *AS_LAST_VERT_LAYER*  nil)
+(setq *AS_LAST_HALO_LAYER*  nil)
+(setq *AS_LAST_DIST_LAYER*  nil)
+(setq *AS_LAST_TABLE_LAYER* nil)
+(setq *AS_LAST_KM_LAYER*    nil)
+(setq *AS_LAST_GRID_LAYER*  nil)
+(setq *AS_ANN_BOXES*        nil)
+;; Transformacion de las entidades de tabla desde Modelo a Espacio Papel.
+(setq *AS_PP_TARGET_LAYOUT* nil)
+(setq *AS_PP_MODEL_X1*      0.0)
+(setq *AS_PP_MODEL_Y2*      0.0)
+(setq *AS_PP_PAPER_LEFT*    0.0)
+(setq *AS_PP_PAPER_TOP*     0.0)
+(setq *AS_PP_MAP_SCALE*     1.0)
+;; --------------------------------------------------------
+
+
+;; =====================================================================
+;; UTILIDADES DE TEXTO, DXF Y CAPAS (AUTOLISP PURO)
+;; =====================================================================
+
+(defun AS:trim (s / a b)
+  (if (not (and s (= (type s) 'STR)))
+    ""
+    (progn
+      (setq a 1 b (strlen s))
+      (while (and (<= a b) (member (ascii (substr s a 1)) '(9 10 13 32)))
+        (setq a (1+ a))
+      )
+      (while (and (>= b a) (member (ascii (substr s b 1)) '(9 10 13 32)))
+        (setq b (1- b))
+      )
+      (if (> a b) "" (substr s a (1+ (- b a))))
+    )
+  )
+)
+
+(defun AS:digits-only-p (s / i n c ok)
+  (if (or (not (= (type s) 'STR)) (= (strlen s) 0))
+    nil
+    (progn
+      (setq i 1 n (strlen s) ok T)
+      (while (and (<= i n) ok)
+        (setq c (ascii (substr s i 1)))
+        (if (or (< c 48) (> c 57))
+          (setq ok nil)
+        )
+        (setq i (1+ i))
+      )
+      ok
+    )
+  )
+)
+
+(defun AS:split-char (s sep / i n cur out ch)
+  (if (not (and s (= (type s) 'STR)))
+    nil
+    (progn
+      (setq i 1 n (strlen s) cur "" out nil)
+      (while (<= i n)
+        (setq ch (substr s i 1))
+        (if (= ch sep)
+          (setq out (cons cur out) cur "")
+          (setq cur (strcat cur ch))
+        )
+        (setq i (1+ i))
+      )
+      (reverse (cons cur out))
+    )
+  )
+)
+
+(defun AS:str-pos (needle source / i n m found)
+  (if (not (and (= (type needle) 'STR) (= (type source) 'STR)))
+    nil
+    (progn
+      (setq i 0 n (strlen needle) m (strlen source) found nil)
+      (while (and (<= (+ i n) m) (null found))
+        (if (= (substr source (1+ i) n) needle)
+          (setq found i)
+          (setq i (1+ i))
+        )
+      )
+      found
+    )
+  )
+)
+
+(defun AS:strip-bom (s)
+  (if (not (and s (= (type s) 'STR)))
+    ""
+    (if (and (>= (strlen s) 3)
+             (= (ascii (substr s 1 1)) 239)
+             (= (ascii (substr s 2 1)) 187)
+             (= (ascii (substr s 3 1)) 191))
+      (substr s 4)
+      s
+    )
+  )
+)
+
+;; Elimina codigos internos de altura \H...; dentro de MTEXT para que DXF 40 mande
+(defun AS:strip-mtext-height (s / i n out ch next j found)
+  (if (not (and s (= (type s) 'STR)))
+    ""
+    (progn
+      (setq i 1 n (strlen s) out "")
+      (while (<= i n)
+        (setq ch (substr s i 1))
+        (if (and (= ch "\\") (< i n))
+          (progn
+            (setq next (substr s (1+ i) 1))
+            (cond
+              ((= next "\\")
+                (setq out (strcat out "\\\\")
+                      i (+ i 2))
+              )
+              ((or (= next "H") (= next "h"))
+                (setq j (+ i 2) found nil)
+                (while (and (<= j n) (null found))
+                  (if (= (substr s j 1) ";")
+                    (setq found j)
+                    (setq j (1+ j))
+                  )
+                )
+                (if found
+                  (setq i (1+ found))
+                  (setq out (strcat out ch) i (1+ i))
+                )
+              )
+              (T
+                (setq out (strcat out ch next)
+                      i (+ i 2))
+              )
+            )
+          )
+          (setq out (strcat out ch)
+                i (1+ i))
+        )
+      )
+      out
+    )
+  )
+)
+
+(defun AS:fmt-scale (sc / s n)
+  (setq s (itoa (fix (+ sc 0.5)))
+        n (strlen s))
+  (if (> n 3)
+    (strcat (substr s 1 (- n 3)) "," (substr s (- n 2)))
+    s
+  )
+)
+
+(defun AS:path-dir (fullpath / i ch pos)
+  (setq i (strlen fullpath) pos nil)
+  (while (and (> i 0) (null pos))
+    (setq ch (substr fullpath i 1))
+    (if (or (= ch "\\") (= ch "/"))
+      (setq pos i)
+    )
+    (setq i (1- i))
+  )
+  (if pos (substr fullpath 1 pos) (getvar "DWGPREFIX"))
+)
+
+(defun AS:layout-exists-p (name / up found)
+  (if (not (and name (= (type name) 'STR)))
+    nil
+    (progn
+      (setq up (strcase name) found nil)
+      (foreach l (layoutlist)
+        (if (= (strcase l) up) (setq found T))
+      )
+      found
+    )
+  )
+)
+
+(defun AS:code-char-p (c)
+  (or (and (>= c 48) (<= c 57))
+      (and (>= c 65) (<= c 90))
+      (= c 45)
+      (= c 95))
+)
+
+(defun AS:text-full (ed / s p)
+  (setq s "")
+  (foreach p ed
+    (if (member (car p) '(3 1))
+      (if (= (type (cdr p)) 'STR)
+        (setq s (strcat s (cdr p)))
+      )
+    )
+  )
+  s
+)
+
+(defun AS:extract-code (ed / s pos tail i out)
+  (setq s (strcase (AS:text-full ed)))
+  (setq pos (AS:str-pos "LI-119-" s))
+  (if pos
+    (progn
+      (setq tail (substr s (1+ pos)) i 1 out "")
+      (while (and (<= i (strlen tail))
+                  (AS:code-char-p (ascii (substr tail i 1))))
+        (setq out (strcat out (substr tail i 1)))
+        (setq i (1+ i))
+      )
+      (if (> (strlen out) 7) out nil)
+    )
+    nil
+  )
+)
+
+(defun AS:text-pt (ed / h v p10 p11)
+  (setq h (if (assoc 72 ed) (cdr (assoc 72 ed)) 0)
+        v (if (assoc 73 ed) (cdr (assoc 73 ed)) 0)
+        p10 (cdr (assoc 10 ed))
+        p11 (cdr (assoc 11 ed)))
+  (if (and (= (cdr (assoc 0 ed)) "TEXT") (or (/= h 0) (/= v 0)) p11)
+    (list (car p11) (cadr p11))
+    (if p10 (list (car p10) (cadr p10)) nil)
+  )
+)
+
+(defun AS:set-dxf (ed code val)
+  (if (assoc code ed)
+    (subst (cons code val) (assoc code ed) ed)
+    (append ed (list (cons code val)))
+  )
+)
+
+;; Crea la capa si no existe y asegura que este encendida, descongelada y desbloqueada
+;; plotFlag: 1 = imprimible, 0 = no imprimible (guias y VP de tabla)
+(defun AS:ensure-layer-ex (layName aciColor trueCol plotFlag / layEnt ed flg col pf)
+  (setq pf (if (= plotFlag 0) 0 1))
+  (if (null (tblsearch "LAYER" layName))
+    (progn
+      (setq ed
+        (list
+          '(0 . "LAYER")
+          '(100 . "AcDbSymbolTableRecord")
+          '(100 . "AcDbLayerTableRecord")
+          (cons 2 layName)
+          '(70 . 0)
+          (cons 62 (abs aciColor))
+          '(6 . "Continuous")
+          (cons 290 pf)
+        )
+      )
+      (if trueCol
+        (setq ed (append ed (list (cons 420 trueCol))))
+      )
+      (entmakex ed)
+    )
+    (progn
+      (setq layEnt (tblobjname "LAYER" layName))
+      (if layEnt
+        (progn
+          (setq ed (entget layEnt)
+                flg (cdr (assoc 70 ed))
+                col (cdr (assoc 62 ed)))
+          (if (< col 0)
+            (setq ed (AS:set-dxf ed 62 (abs col)))
+          )
+          (if (/= 0 (logand flg 1))
+            (setq flg (logand flg (~ 1))
+                  ed (AS:set-dxf ed 70 flg))
+          )
+          (if (/= 0 (logand flg 4))
+            (setq flg (logand flg (~ 4))
+                  ed (AS:set-dxf ed 70 flg))
+          )
+          (setq ed (AS:set-dxf ed 290 pf))
+          (if trueCol
+            (setq ed (AS:set-dxf ed 420 trueCol))
+          )
+          (entmod ed)
+        )
+      )
+    )
+  )
+)
+
+(defun AS:ensure-layer (layName aciColor trueCol)
+  (AS:ensure-layer-ex layName aciColor trueCol 1)
+)
+
+;; Asegura que una capa existente este encendida/descongelada (sin cambiar su color)
+(defun AS:ensure-existing-layer-on (layName / layEnt ed flg col)
+  (if (and layName (/= layName "") (setq layEnt (tblobjname "LAYER" layName)))
+    (progn
+      (setq ed (entget layEnt)
+            flg (cdr (assoc 70 ed))
+            col (cdr (assoc 62 ed)))
+      (if (< col 0)
+        (setq ed (AS:set-dxf ed 62 (abs col)))
+      )
+      (if (/= 0 (logand flg 1))
+        (setq ed (AS:set-dxf ed 70 (logand flg (~ 1))))
+      )
+      (entmod ed)
+    )
+  )
+)
+
+;; Pre-crea las capas de FULLPP si aun no existen para que VPLAYER las aisle correctamente
+;; (si ya existen, conserva su color y estilo, solo asegura que esten encendidas)
+(defun AS:ensure-fullpp-layers (/ lay)
+  (foreach lay (append *CAPAS_FULLPP_MAPA* *CAPAS_FULLPP_OCULTAS* *CAPAS_FULLPP_TABLA*)
+    (if (and lay (/= lay "") (/= lay "0"))
+      (if (null (tblsearch "LAYER" lay))
+        (AS:ensure-layer-ex lay 7 nil 1)
+        (AS:ensure-existing-layer-on lay)
+      )
+    )
+  )
+)
+
+(defun AS:clear-layer (layName / ss i n)
+  (if (and layName (/= layName ""))
+    (progn
+      (setq ss (ssget "_X" (list (cons 8 layName) '(410 . "Model"))))
+      (if ss
+        (progn
+          (setq i 0 n (sslength ss))
+          (while (< i n)
+            (entdel (ssname ss i))
+            (setq i (1+ i))
+          )
+        )
+      )
+    )
+  )
+)
+
+
+;; =====================================================================
+;; GEOMETRIA 2D Y POLIGONOS
+;; =====================================================================
+
+(defun AS:dist2d (p1 p2 / dx dy)
+  (setq dx (- (car p2) (car p1))
+        dy (- (cadr p2) (cadr p1)))
+  (sqrt (+ (* dx dx) (* dy dy)))
+)
+
+;; Lee vertices (x y) de LWPOLYLINE y POLYLINE (incluye 2D y 3D Polylines)
+(defun AS:poly-pts (en / ed typ pts sub subed v flg)
+  (setq ed (entget en)
+        typ (cdr (assoc 0 ed))
+        pts nil)
+  (cond
+    ((= typ "LWPOLYLINE")
+      (foreach item ed
+        (if (= (car item) 10)
+          (setq v (cdr item)
+                pts (cons (list (car v) (cadr v)) pts))
+        )
+      )
+      (reverse pts)
+    )
+    ((= typ "POLYLINE")
+      (setq sub (entnext en))
+      (while (and sub (/= (cdr (assoc 0 (setq subed (entget sub)))) "SEQEND"))
+        (if (= (cdr (assoc 0 subed)) "VERTEX")
+          (progn
+            (setq flg (if (assoc 70 subed) (cdr (assoc 70 subed)) 0)
+                  v (cdr (assoc 10 subed)))
+            ;; Ignorar vertices de control spline (bit 16)
+            (if (and v (= 0 (logand 16 flg)))
+              (setq pts (cons (list (car v) (cadr v)) pts))
+            )
+          )
+        )
+        (setq sub (entnext sub))
+      )
+      (reverse pts)
+    )
+    (T nil)
+  )
+)
+
+;; Elimina vertices consecutivos duplicados y cierre redundante
+(defun AS:clean-poly-pts (pts tol / out p)
+  (setq out nil)
+  (foreach p pts
+    (if (or (null out) (> (AS:dist2d p (car out)) tol))
+      (setq out (cons p out))
+    )
+  )
+  (setq out (reverse out))
+  (if (and (> (length out) 2)
+           (<= (AS:dist2d (car out) (last out)) tol))
+    (setq out (reverse (cdr (reverse out))))
+  )
+  out
+)
+
+;; Area con signo: > 0 antihorario (CCW), < 0 horario (CW)
+(defun AS:signed-area (pts / sum prev curr)
+  (if (and pts (>= (length pts) 3))
+    (progn
+      (setq sum 0.0 prev (last pts))
+      (foreach curr pts
+        (setq sum (+ sum (- (* (car prev) (cadr curr))
+                            (* (car curr) (cadr prev))))
+              prev curr)
+      )
+      (* 0.5 sum)
+    )
+    0.0
+  )
+)
+
+;; Devuelve (minx miny maxx maxy area)
+(defun AS:poly-metrics (pts / minx miny maxx maxy sum prev curr x1 y1 x2 y2)
+  (if (and pts (>= (length pts) 3))
+    (progn
+      (setq minx (car (car pts)) maxx minx
+            miny (cadr (car pts)) maxy miny
+            sum 0.0
+            prev (last pts))
+      (foreach curr pts
+        (setq x1 (car prev) y1 (cadr prev)
+              x2 (car curr) y2 (cadr curr))
+        (if (< x2 minx) (setq minx x2))
+        (if (> x2 maxx) (setq maxx x2))
+        (if (< y2 miny) (setq miny y2))
+        (if (> y2 maxy) (setq maxy y2))
+        (setq sum (+ sum (- (* x1 y2) (* x2 y1)))
+              prev curr)
+      )
+      (list minx miny maxx maxy (* 0.5 (abs sum)))
+    )
+    nil
+  )
+)
+
+(defun AS:rotate-list (lst idx / head tail i)
+  (setq head nil tail nil i 0)
+  (foreach item lst
+    (if (< i idx)
+      (setq head (cons item head))
+      (setq tail (cons item tail))
+    )
+    (setq i (1+ i))
+  )
+  (append (reverse tail) (reverse head))
+)
+
+(defun AS:orient-cw (pts / p bestIdx bestPt i isSur)
+  (if (and pts (>= (length pts) 3))
+    (progn
+      (if (> (AS:signed-area pts) 0.0)
+        (setq pts (reverse pts))
+      )
+      (setq isSur (= (strcase *VERT_INICIO*) "SUR")
+            bestIdx 0
+            bestPt (car pts)
+            i 0)
+      (foreach p pts
+        (if isSur
+          (if (or (< (cadr p) (- (cadr bestPt) 0.001))
+                  (and (<= (abs (- (cadr p) (cadr bestPt))) 0.001)
+                       (< (car p) (car bestPt))))
+            (setq bestIdx i bestPt p)
+          )
+          (if (or (> (cadr p) (+ (cadr bestPt) 0.001))
+                  (and (<= (abs (- (cadr p) (cadr bestPt))) 0.001)
+                       (< (car p) (car bestPt))))
+            (setq bestIdx i bestPt p)
+          )
+        )
+        (setq i (1+ i))
+      )
+      (AS:rotate-list pts bestIdx)
+    )
+    pts
+  )
+)
+
+(defun AS:pt-in-poly (px py pts / hit prev curr xi yi xj yj)
+  (setq hit nil)
+  (if (and pts (>= (length pts) 3))
+    (progn
+      (setq prev (last pts))
+      (foreach curr pts
+        (setq xi (car curr) yi (cadr curr)
+              xj (car prev) yj (cadr prev))
+        (if (and (/= (> yi py) (> yj py))
+                 (< px (+ xi (/ (* (- xj xi) (- py yi)) (- yj yi)))))
+          (setq hit (not hit))
+        )
+        (setq prev curr)
+      )
+    )
+  )
+  hit
+)
+
+(defun AS:sort-nums (lst / out x ins done)
+  (setq out nil)
+  (foreach x lst
+    (setq ins nil done nil)
+    (foreach y out
+      (if (and (null done) (< x y))
+        (setq ins (cons x ins) done T)
+      )
+      (setq ins (cons y ins))
+    )
+    (if (null done)
+      (setq ins (cons x ins))
+    )
+    (setq out (reverse ins))
+  )
+  out
+)
+
+;; Calcula un punto semilla garantizado DENTRO del poligono (incluso concavos)
+(defun AS:interior-pt (pts / m minx miny maxx maxy sx sy n p cx cy
+                           fracs fr ytest xs prev curr x1 y1 x2 y2 xint cand)
+  (setq m (AS:poly-metrics pts))
+  (if (null m)
+    (car pts)
+    (progn
+      (setq minx (nth 0 m) miny (nth 1 m)
+            maxx (nth 2 m) maxy (nth 3 m)
+            sx 0.0 sy 0.0 n (length pts))
+      (foreach p pts
+        (setq sx (+ sx (car p))
+              sy (+ sy (cadr p)))
+      )
+      (setq cx (/ sx n) cy (/ sy n))
+      (if (AS:pt-in-poly cx cy pts)
+        (list cx cy)
+        (progn
+          (setq fracs '(0.5 0.25 0.75 0.15 0.85 0.37 0.63)
+                cand nil)
+          (while (and fracs (null cand))
+            (setq fr (car fracs)
+                  fracs (cdr fracs)
+                  ytest (+ miny (* fr (- maxy miny)))
+                  xs nil
+                  prev (last pts))
+            (foreach curr pts
+              (setq x1 (car prev) y1 (cadr prev)
+                    x2 (car curr) y2 (cadr curr))
+              (if (/= (> y1 ytest) (> y2 ytest))
+                (progn
+                  (setq xint (+ x1 (/ (* (- x2 x1) (- ytest y1)) (- y2 y1))))
+                  (setq xs (cons xint xs))
+                )
+              )
+              (setq prev curr)
+            )
+            (setq xs (AS:sort-nums xs))
+            (if (>= (length xs) 2)
+              (progn
+                (setq cx (* 0.5 (+ (nth 0 xs) (nth 1 xs))))
+                (if (AS:pt-in-poly cx ytest pts)
+                  (setq cand (list cx ytest))
+                )
+              )
+            )
+          )
+          (if cand cand (list (* 0.5 (+ minx maxx)) (* 0.5 (+ miny maxy))))
+        )
+      )
+    )
+  )
+)
+
+(defun AS:dist-pt-bbox (px py x1 y1 x2 y2 / dx dy)
+  (setq dx (cond ((< px x1) (- x1 px)) ((> px x2) (- px x2)) (T 0.0))
+        dy (cond ((< py y1) (- y1 py)) ((> py y2) (- py y2)) (T 0.0)))
+  (sqrt (+ (* dx dx) (* dy dy)))
+)
+
+(defun AS:area-ratio (a target)
+  (if (and (> a 0.01) (> target 0.01))
+    (if (>= a target) (/ a target) (/ target a))
+    999999.0
+  )
+)
+
+;; Calcula bounding box (minx miny maxx maxy) de una entidad generica en Modelo
+(defun AS:ent-bbox (en / ed typ pts p10 p11 r minx miny maxx maxy p x y)
+  (setq ed (entget en)
+        typ (cdr (assoc 0 ed))
+        pts nil)
+  (cond
+    ((or (= typ "LWPOLYLINE") (= typ "POLYLINE"))
+      (setq pts (AS:poly-pts en))
+    )
+    ((= typ "LINE")
+      (setq p10 (cdr (assoc 10 ed))
+            p11 (cdr (assoc 11 ed)))
+      (if p10 (setq pts (cons (list (car p10) (cadr p10)) pts)))
+      (if p11 (setq pts (cons (list (car p11) (cadr p11)) pts)))
+    )
+    ((or (= typ "CIRCLE") (= typ "ARC"))
+      (setq p10 (cdr (assoc 10 ed))
+            r   (if (assoc 40 ed) (cdr (assoc 40 ed)) 0.0))
+      (if p10
+        (setq pts (list (list (- (car p10) r) (- (cadr p10) r))
+                        (list (+ (car p10) r) (+ (cadr p10) r))))
+      )
+    )
+    ((= typ "SOLID")
+      (foreach c '(10 11 12 13)
+        (if (assoc c ed)
+          (setq p10 (cdr (assoc c ed))
+                pts (cons (list (car p10) (cadr p10)) pts))
+        )
+      )
+    )
+    (T
+      (if (assoc 10 ed)
+        (setq p10 (cdr (assoc 10 ed))
+              pts (cons (list (car p10) (cadr p10)) pts))
+      )
+      (if (and (= typ "TEXT") (assoc 11 ed)
+               (or (/= (if (assoc 72 ed) (cdr (assoc 72 ed)) 0) 0)
+                   (/= (if (assoc 73 ed) (cdr (assoc 73 ed)) 0) 0)))
+        (setq p11 (cdr (assoc 11 ed))
+              pts (cons (list (car p11) (cadr p11)) pts))
+      )
+    )
+  )
+  (if pts
+    (progn
+      (setq minx (caar pts) maxx minx
+            miny (cadar pts) maxy miny)
+      (foreach p (cdr pts)
+        (setq x (car p) y (cadr p))
+        (if (< x minx) (setq minx x))
+        (if (> x maxx) (setq maxx x))
+        (if (< y miny) (setq miny y))
+        (if (> y maxy) (setq maxy y))
+      )
+      (list minx miny maxx maxy)
+    )
+    nil
+  )
+)
+
+;; Obtiene el bounding box combinado de todas las LWPOLYLINE en una capa de Modelo
+(defun AS:layer-poly-bbox (layName / ss i n b minx miny maxx maxy)
+  (setq ss (ssget "_X" (list '(0 . "LWPOLYLINE") (cons 8 layName) '(410 . "Model")))
+        minx nil miny nil maxx nil maxy nil)
+  (if ss
+    (progn
+      (setq i 0 n (sslength ss))
+      (while (< i n)
+        (setq b (AS:ent-bbox (ssname ss i)))
+        (if b
+          (if (null minx)
+            (setq minx (nth 0 b) miny (nth 1 b) maxx (nth 2 b) maxy (nth 3 b))
+            (progn
+              (if (< (nth 0 b) minx) (setq minx (nth 0 b)))
+              (if (< (nth 1 b) miny) (setq miny (nth 1 b)))
+              (if (> (nth 2 b) maxx) (setq maxx (nth 2 b)))
+              (if (> (nth 3 b) maxy) (setq maxy (nth 3 b)))
+            )
+          )
+        )
+        (setq i (1+ i))
+      )
+    )
+  )
+  (if minx (list minx miny maxx maxy) nil)
+)
+
+
+;; =====================================================================
+;; INDEXACION DEL MODELO Y DETECCION DE POLIGONOS (EXACTO DE v4)
+;; =====================================================================
+
+(defun AS:index-labels (/ ss i n ed code pt idx pair)
+  (setq idx nil)
+  (setq ss (ssget "_X" (list '(0 . "TEXT,MTEXT") (cons 8 *CAPA_ETIQUETAS*) '(410 . "Model"))))
+  (if ss
+    (progn
+      (setq i 0 n (sslength ss))
+      (while (< i n)
+        (setq ed (entget (ssname ss i))
+              code (AS:extract-code ed)
+              pt (AS:text-pt ed))
+        (if (and code pt)
+          (if (setq pair (assoc code idx))
+            (setq idx (subst (cons code (cons pt (cdr pair))) pair idx))
+            (setq idx (cons (cons code (list pt)) idx))
+          )
+        )
+        (setq i (1+ i))
+      )
+    )
+  )
+  idx
+)
+
+(defun AS:index-dvgis-lines (/ ss i n en ed typ pts p10 p11 m x1 y1 x2 y2 flags closed out)
+  (setq out nil)
+  (setq ss (ssget "_X" (list '(0 . "LINE,LWPOLYLINE,POLYLINE") '(8 . "DV_GIS") '(410 . "Model"))))
+  (if ss
+    (progn
+      (setq i 0 n (sslength ss))
+      (while (< i n)
+        (setq en (ssname ss i)
+              ed (entget en)
+              typ (cdr (assoc 0 ed))
+              flags (if (assoc 70 ed) (cdr (assoc 70 ed)) 0)
+              closed (and (/= typ "LINE") (/= 0 (logand flags 1)))
+              pts (if (= typ "LINE")
+                    (progn
+                      (setq p10 (cdr (assoc 10 ed)) p11 (cdr (assoc 11 ed)))
+                      (if (and p10 p11)
+                        (list (list (car p10) (cadr p10))
+                              (list (car p11) (cadr p11)))
+                        nil))
+                    (AS:poly-pts en))
+              m (AS:poly-metrics pts))
+        ;; DV_GIS puede ser abierto (lineal); no se exige area.
+        (if (and pts (>= (length pts) 2))
+          (progn
+            (if m
+              (setq x1 (nth 0 m) y1 (nth 1 m) x2 (nth 2 m) y2 (nth 3 m))
+              (setq x1 (min (caar pts) (car (last pts)))
+                    y1 (min (cadar pts) (cadr (last pts)))
+                    x2 (max (caar pts) (car (last pts)))
+                    y2 (max (cadar pts) (cadr (last pts))))
+            )
+            (setq out (cons (list en x1 y1 x2 y2 pts closed) out))
+          )
+        )
+        (setq i (1+ i))
+      )
+    )
+  )
+  (reverse out)
+)
+
+(defun AS:line-near-poly-p (linePts polyPts tol closed / hit p a0 a1 b0 b1 d best)
+  ;; Comprueba puntos interiores, cruces exactos de segmentos y distancia.
+  (setq hit nil best 1e99)
+  (foreach p linePts
+    (if (AS:pt-in-poly (car p) (cadr p) polyPts) (setq hit T))
+    (setq d (AS:dist-pt-poly p polyPts))
+    (if (< d best) (setq best d))
+  )
+  (if (> (length linePts) 1)
+    (progn
+      (setq a0 (car linePts))
+      (foreach a1 (cdr linePts)
+        (if (not hit)
+          (progn
+            (setq b0 (last polyPts))
+            (foreach b1 polyPts
+              (if (AS:ml-segments-hit-p a0 a1 b0 b1) (setq hit T))
+              (setq b0 b1)
+            )
+          )
+        )
+        (setq a0 a1)
+      )
+      (if (and closed (not hit) (> (length linePts) 2))
+        (progn
+          (setq a0 (last linePts) a1 (car linePts) b0 (last polyPts))
+          (foreach b1 polyPts
+            (if (AS:ml-segments-hit-p a0 a1 b0 b1) (setq hit T))
+            (setq b0 b1)
+          )
+        )
+      )
+    )
+  )
+  (or hit (<= best tol))
+)
+
+(defun AS:pluma-confirmed-by-dvgis-p (rec / pts lineRec hit)
+  (setq pts (AS:record-pts rec) hit nil)
+  (if (and pts *AS_DVGIS_INDEX*)
+    (foreach lineRec *AS_DVGIS_INDEX*
+      (if (and (not hit)
+               (<= (nth 1 lineRec) (nth 3 rec))
+               (>= (nth 3 lineRec) (nth 1 rec))
+               (<= (nth 2 lineRec) (nth 4 rec))
+               (>= (nth 4 lineRec) (nth 2 rec))
+               (AS:line-near-poly-p (nth 4 lineRec) pts 10.0 (nth 5 lineRec)))
+        (setq hit T)
+      )
+    )
+  )
+  hit
+)
+
+(defun AS:point-in-poly-or-edge-p (pt poly / hit prev p d)
+  (setq hit (AS:pt-in-poly (car pt) (cadr pt) poly)
+        prev (last poly))
+  (if (not hit)
+    (foreach p poly
+      (if (<= (AS:dist-pt-segment pt prev p) 0.01) (setq hit T))
+      (setq prev p)
+    )
+  )
+  hit
+)
+
+(defun AS:poly-contained-in-poly-p (inner outer / p mid prev ok)
+  ;; Rechaza un hatch que atraviese varios predios; acepta el contacto limpio
+  ;; con el lindero (tolerancia 1 cm), pero no contornos que salgan del predio.
+  (setq ok T prev (last inner))
+  (foreach p inner
+    (if (not (AS:point-in-poly-or-edge-p p outer)) (setq ok nil))
+    (setq mid (list (* 0.5 (+ (car prev) (car p)))
+                    (* 0.5 (+ (cadr prev) (cadr p)))))
+    (if (not (AS:point-in-poly-or-edge-p mid outer)) (setq ok nil))
+    (setq prev p)
+  )
+  ok
+)
+
+(defun AS:index-polys (/ ss i n en ed lay pts m x1 y1 x2 y2 w h out)
+  (setq out nil)
+  (setq ss (ssget "_X" (list '(0 . "LWPOLYLINE,POLYLINE") (cons 8 *CAPA_POLIGONOS*) '(410 . "Model"))))
+  (if ss
+    (progn
+      (setq i 0 n (sslength ss))
+      (while (< i n)
+        (setq en (ssname ss i)
+              ed (entget en)
+              lay (strcase (cdr (assoc 8 ed)))
+              pts (AS:poly-pts en)
+              m (AS:poly-metrics pts))
+        (if (and m (> (nth 4 m) 0.01))
+          (progn
+            (setq x1 (nth 0 m) y1 (nth 1 m) x2 (nth 2 m) y2 (nth 3 m)
+                  w (- x2 x1) h (- y2 y1))
+            (if (and (< w 10000.0) (< h 10000.0))
+              (setq out (cons (list en x1 y1 x2 y2 (nth 4 m) w h lay) out))
+            )
+          )
+        )
+        (setq i (1+ i))
+      )
+    )
+  )
+  (setq *AS_DVGIS_INDEX* (AS:index-dvgis-lines))
+  (append (reverse out) (AS:index-pluma-geometries))
+)
+
+;; Devuelve el contorno poligonal exterior mayor de un HATCH.
+;; Solo consume paths DXF tipo polilinea (bit 2 en grupo 92); no intenta
+;; adivinar superficies desde trazos de patron ni desde lineas abiertas.
+(defun AS:hatch-poly-pts (en / ed rest started flags path scan pts p q m best bestArea closed hasBulge item)
+  (setq ed (entget en) rest ed started nil best nil bestArea 0.0)
+  (while rest
+    (cond
+      ((and (not started) (= (caar rest) 91))
+        (setq started T rest (cdr rest)))
+      ((and started (= (caar rest) 92))
+        (setq flags (cdar rest)
+              path (cdr rest)
+              scan (cdr rest)
+              pts nil
+              closed nil
+              hasBulge nil)
+        (if (/= 0 (logand flags 2))
+          (progn
+            ;; El path termina en el siguiente 92 o en el inicio de datos 75.
+            (while (and scan (/= (caar scan) 92) (/= (caar scan) 75))
+              (setq item (car scan))
+              (cond
+                ((= (car item) 73) (setq closed (= (cdr item) 1)))
+                ((= (car item) 10)
+                  (setq p (cdr item)
+                        q (trans (list (car p) (cadr p) 0.0) en 0)
+                        pts (append pts (list (list (car q) (cadr q))))))
+                ((and (= (car item) 42) (> (abs (cdr item)) 1e-8))
+                  (setq hasBulge T))
+              )
+              (setq scan (cdr scan))
+            )
+            (setq pts (AS:clean-poly-pts pts 0.001)
+                  m (AS:poly-metrics pts))
+            (if (and closed (not hasBulge) m (> (nth 4 m) bestArea))
+              (setq best pts bestArea (nth 4 m)))
+            (setq rest scan)
+          )
+          (setq rest (cdr rest))
+        )
+      )
+      (T (setq rest (cdr rest)))
+    )
+  )
+  best
+)
+
+;; Indexa contornos cerrados ya dibujados en M_Pluma 0.10 y limites
+;; poligonales guardados directamente dentro de entidades HATCH.
+;; Registro: (ent x1 y1 x2 y2 area w h layer pts sourceType).
+(defun AS:index-pluma-geometries (/ ss i n en ed lay pts m x1 y1 x2 y2 out)
+  (setq out nil)
+  (if (tblsearch "LAYER" *CAPA_HATCH_AFECT_FALLBACK*)
+    (progn
+      (setq ss (ssget "_X"
+                (list '(0 . "LWPOLYLINE,POLYLINE")
+                      (cons 8 *CAPA_HATCH_AFECT_FALLBACK*)
+                      '(410 . "Model"))))
+      (if ss
+        (progn
+          (setq i 0 n (sslength ss))
+          (while (< i n)
+            (setq en (ssname ss i)
+                  ed (entget en)
+                  pts (AS:poly-pts en)
+                  m (AS:poly-metrics pts))
+            (if (and m (> (nth 4 m) 0.01)
+                     (AS:poly-closed-p en))
+              (progn
+                (setq x1 (nth 0 m) y1 (nth 1 m)
+                      x2 (nth 2 m) y2 (nth 3 m))
+                (if (and (< (- x2 x1) 10000.0) (< (- y2 y1) 10000.0))
+                  (setq out
+                    (cons (list en x1 y1 x2 y2 (nth 4 m)
+                                (- x2 x1) (- y2 y1)
+                                (strcase *CAPA_HATCH_AFECT_FALLBACK*) pts
+                                "MPLUMA_POLY") out)))
+              )
+            )
+            (setq i (1+ i))
+          )
+        )
+      )
+      (setq ss (ssget "_X"
+                (list '(0 . "HATCH")
+                      (cons 8 *CAPA_HATCH_AFECT_FALLBACK*)
+                      '(410 . "Model"))))
+      (if ss
+        (progn
+          (setq i 0 n (sslength ss))
+          (while (< i n)
+            (setq en (ssname ss i)
+                  ed (entget en)
+                  pts (AS:hatch-poly-pts en)
+                  m (AS:poly-metrics pts))
+            (if (and m (> (nth 4 m) 0.01))
+              (progn
+                (setq x1 (nth 0 m) y1 (nth 1 m)
+                      x2 (nth 2 m) y2 (nth 3 m))
+                (if (and (< (- x2 x1) 10000.0) (< (- y2 y1) 10000.0))
+                  (setq out
+                    (cons (list en x1 y1 x2 y2 (nth 4 m)
+                                (- x2 x1) (- y2 y1)
+                                (strcase *CAPA_HATCH_AFECT_FALLBACK*) pts
+                                "MPLUMA_HATCH") out)))
+              )
+            )
+            (setq i (1+ i))
+          )
+        )
+      )
+    )
+  )
+  (reverse out)
+)
+
+(defun AS:record-pts (rec)
+  (if (and rec (nth 9 rec))
+    (nth 9 rec)
+    (if rec (AS:poly-pts (nth 0 rec)) nil)
+  )
+)
+
+(defun AS:pluma-record-p (rec)
+  (and rec (member (nth 10 rec) '("MPLUMA_POLY" "MPLUMA_HATCH")))
+)
+
+;; Materializa un contorno HATCH como polilinea temporal para que el resto
+;; del flujo (vertices, distancias, hatch gris, tablas y viewports) lo trate
+;; exactamente como una afectacion 2D normal.
+(defun AS:make-pluma-fallback-poly (code pts / lay data en p)
+  (if (and pts (>= (length pts) 3))
+    (progn
+      (setq lay (strcat "AUTO_SEC_" code "_AFECT2_FALLBACK"))
+      (AS:ensure-layer-ex lay 8 nil 0)
+      (setq data
+        (list '(0 . "LWPOLYLINE")
+              '(100 . "AcDbEntity")
+              (cons 8 lay)
+              '(100 . "AcDbPolyline")
+              (cons 90 (length pts))
+              '(70 . 1)
+              '(38 . 0.0))
+      )
+      (foreach p pts
+        (setq data (append data (list (cons 10 (list (car p) (cadr p))))))
+      )
+      (setq en (entmakex data))
+      en
+    )
+    nil
+  )
+)
+
+;; PREDIOS_AFECTADOS solo sirve como referencia espacial.
+
+;; Separa la funcion geometrica de cada capa: AFECTACION = AFECTACIONES2;
+;; PREDIO = solo la capa catastral que sirve de referencia espacial.
+(defun AS:poly-mode-layer-p (rec mode / lay)
+  (setq lay (strcase (nth 8 rec)))
+  (cond
+    ((= mode "AFECTACION") (= lay (strcase *CAPA_AFECT_PRI*)))
+    ((= mode "PREDIO") (member lay '("PREDIOS_AFECTADOS" "PREDIOS AFECTADOS")))
+    (T nil)
+  )
+)
+
+(defun AS:pluma-mode-p (rec mode)
+  (and (= mode "AFECTACION") (AS:pluma-record-p rec))
+)
+
+;; Distancia geometrica real desde un punto a un segmento.
+(defun AS:dist-pt-segment (pt a b / dx dy l2 param qx qy)
+  (setq dx (- (car b) (car a))
+        dy (- (cadr b) (cadr a))
+        l2 (+ (* dx dx) (* dy dy)))
+  (if (< l2 1e-12)
+    (setq param 0.0)
+    (setq param (/ (+ (* (- (car pt) (car a)) dx)
+                     (* (- (cadr pt) (cadr a)) dy)) l2))
+  )
+  (setq param (max 0.0 (min 1.0 param))
+        qx (+ (car a) (* param dx))
+        qy (+ (cadr a) (* param dy)))
+  (sqrt (+ (expt (- (car pt) qx) 2) (expt (- (cadr pt) qy) 2)))
+)
+
+;; Distancia real punto-poligono (0 si cae dentro); evita el falso 0 que
+;; producia medir solo contra la caja envolvente de una geometria concava.
+(defun AS:dist-pt-poly (pt pts / best prev curr d)
+  (if (and pts (>= (length pts) 3))
+    (if (AS:pt-in-poly (car pt) (cadr pt) pts)
+      0.0
+      (progn
+        (setq best 1e99 prev (last pts))
+        (foreach curr pts
+          (setq d (AS:dist-pt-segment pt prev curr))
+          (if (< d best) (setq best d))
+          (setq prev curr)
+        )
+        best
+      )
+    )
+    1e99
+  )
+)
+
+;; Comprueba si dos poligonos se solapan. Primero usa inclusion de vertices;
+;; solo si hace falta comprueba cruces entre lados (caso menos frecuente).
+(defun AS:poly-overlap-p (ptsA ptsB / hit p a0 a1 b0 b1)
+  (setq hit nil)
+  (if (and ptsA ptsB (>= (length ptsA) 3) (>= (length ptsB) 3))
+    (progn
+      (foreach p ptsA
+        (if (and (not hit) (AS:pt-in-poly (car p) (cadr p) ptsB))
+          (setq hit T))
+      )
+      (if (not hit)
+        (foreach p ptsB
+          (if (and (not hit) (AS:pt-in-poly (car p) (cadr p) ptsA))
+            (setq hit T))
+        )
+      )
+      (if (not hit)
+        (progn
+          (setq a0 (last ptsA))
+          (foreach a1 ptsA
+            (if (not hit)
+              (progn
+                (setq b0 (last ptsB))
+                (foreach b1 ptsB
+                  (if (and (not hit) (AS:ml-segments-hit-p a0 a1 b0 b1))
+                    (setq hit T))
+                  (setq b0 b1)
+                )
+              )
+            )
+            (setq a0 a1)
+          )
+        )
+      )
+    )
+  )
+  hit
+)
+
+;; Busca el predio padre que contiene la etiqueta. Se usa unicamente para
+;; localizar la interseccion hija; nunca se devuelve como area afectada.
+(defun AS:find-parent-poly-for-pt (pt polys target / best bestScore rec pts score)
+  (setq best nil bestScore 1e99)
+  (foreach rec polys
+    (if (and (AS:poly-mode-layer-p rec "PREDIO")
+             (<= (nth 1 rec) (car pt)) (>= (nth 3 rec) (car pt))
+             (<= (nth 2 rec) (cadr pt)) (>= (nth 4 rec) (cadr pt)))
+      (progn
+        (setq pts (AS:record-pts rec))
+        (if (AS:pt-in-poly (car pt) (cadr pt) pts)
+          (progn
+            (setq score (if (> target 0.01)
+                          (AS:area-ratio (nth 5 rec) target)
+                          (nth 5 rec)))
+            (if (< score bestScore)
+              (setq best rec bestScore score)
+            )
+          )
+        )
+      )
+    )
+  )
+  best
+)
+
+;; Selecciona una AFECTACIONES2 que realmente pertenece/intersecta el predio
+;; que contiene la etiqueta. El predio es solo una mascara espacial de busqueda.
+(defun AS:find-afect-in-parent (parentRec polys target pt ratioMax / parentPts best bestScore rec pts d score)
+  (setq best nil bestScore 1e99)
+  (if parentRec
+    (progn
+      (setq parentPts (AS:record-pts parentRec))
+      (foreach rec polys
+        (if (and (AS:poly-mode-layer-p rec "AFECTACION")
+                 (<= (nth 1 rec) (nth 3 parentRec))
+                 (>= (nth 3 rec) (nth 1 parentRec))
+                 (<= (nth 2 rec) (nth 4 parentRec))
+                 (>= (nth 4 rec) (nth 2 parentRec)))
+          (progn
+            (setq pts (AS:record-pts rec))
+            (if (and (AS:poly-overlap-p pts parentPts)
+                     (or (null ratioMax) (<= target 0.01)
+                         (< (AS:area-ratio (nth 5 rec) target) ratioMax)))
+              (progn
+                (setq d (AS:dist-pt-poly pt pts)
+                      score (if (> target 0.01)
+                              (+ (* 1000.0 (AS:area-ratio (nth 5 rec) target))
+                                 (/ d 1000.0))
+                              d))
+                (if (< score bestScore)
+                  (setq best rec bestScore score)
+                )
+              )
+            )
+          )
+        )
+      )
+    )
+  )
+  best
+)
+
+;; Busca geometria secundaria en M_Pluma 0.10 dentro del predio padre.
+;; Preferencia: ratio de area cercano al CSV y menor distancia a la etiqueta.
+(defun AS:find-pluma-in-parent (parentRec polys target pt / parentPts best bestScore rec pts d ratio score)
+  (setq best nil bestScore 1e99)
+  (if parentRec
+    (progn
+      (setq parentPts (AS:record-pts parentRec))
+      (foreach rec polys
+        (if (and (AS:pluma-mode-p rec "AFECTACION")
+                 (<= (nth 1 rec) (nth 3 parentRec))
+                 (>= (nth 3 rec) (nth 1 parentRec))
+                 (<= (nth 2 rec) (nth 4 parentRec))
+                 (>= (nth 4 rec) (nth 2 parentRec)))
+          (progn
+            (setq pts (AS:record-pts rec))
+            (if (and (AS:poly-overlap-p pts parentPts)
+                     (AS:poly-contained-in-poly-p pts parentPts)
+                     (AS:pluma-confirmed-by-dvgis-p rec))
+              (progn
+                (setq d (AS:dist-pt-poly pt pts)
+                      ratio (if (> target 0.01)
+                              (AS:area-ratio (nth 5 rec) target)
+                              999999.0))
+                (if (and (<= ratio 25.0) (< d 250.0))
+                  (progn
+                    (setq score (+ (* 1000.0 ratio) d))
+                    (if (< score bestScore)
+                      (setq best rec bestScore score)
+                    )
+                  )
+                )
+              )
+            )
+          )
+        )
+      )
+    )
+  )
+  best
+)
+
+(defun AS:find-poly-for-pt-mode (pt polys target mode parentTarget /
+                                 px py hits rec x1 y1 x2 y2 pts parentRec
+                                 best sc nearBest nearDist d bestScore pool rejectedHuge)
+  (setq px (car pt) py (cadr pt) hits nil rejectedHuge nil
+        parentRec (if (= mode "AFECTACION")
+                    (AS:find-parent-poly-for-pt pt polys parentTarget)
+                    nil))
+
+  ;; 1. Buscar contenedores solo en la capa correspondiente al modo.
+  ;;    En AFECTACION nunca se consideran poligonos de Predios_Afectados.
+  (foreach rec polys
+    (if (AS:poly-mode-layer-p rec mode)
+      (progn
+        (setq x1 (nth 1 rec) y1 (nth 2 rec) x2 (nth 3 rec) y2 (nth 4 rec))
+        (if (and (<= x1 px) (>= x2 px) (<= y1 py) (>= y2 py))
+          (progn
+            (setq pts (AS:record-pts rec))
+            (if (AS:pt-in-poly px py pts)
+              (setq hits (cons rec hits))
+            )
+          )
+        )
+      )
+    )
+  )
+
+  ;; 2. Elegir el contenedor. En AFECTACION se conserva la preferencia por la
+  ;;    interseccion menor de AFECTACIONES2; en PREDIO se aproxima al area CSV.
+  (setq best nil)
+  (if hits
+    (if (= mode "PREDIO")
+      (progn
+        (setq best (car hits))
+        (foreach rec (cdr hits)
+          (if (> target 0.01)
+            (if (< (AS:area-ratio (nth 5 rec) target)
+                   (AS:area-ratio (nth 5 best) target))
+              (setq best rec)
+            )
+            (if (> (nth 5 rec) (nth 5 best)) (setq best rec))
+          )
+        )
+      )
+      (progn
+        (setq best (car hits))
+        (foreach rec (cdr hits)
+          (if (< (nth 5 rec) (nth 5 best)) (setq best rec))
+        )
+      )
+    )
+  )
+
+  ;; 3. Control contra una geometria AFECTACIONES2 desproporcionada.
+  ;;    Si hay un candidato mejor dentro del predio padre, se usa ese.
+  ;;    Si no existe, se rechaza la geometria dudosa en vez de dibujar el predio.
+  (if (and best (= mode "AFECTACION") (> target 0.01)
+           (> (nth 5 best) (* 25.0 target))
+           (or (> (nth 6 best) 200.0) (> (nth 7 best) 200.0)))
+    (progn
+      (setq nearBest
+        (AS:find-afect-in-parent parentRec polys target pt 3.5))
+      (if nearBest
+        (setq best nearBest)
+        (setq best nil rejectedHuge T)
+      )
+    )
+  )
+
+  ;; 4. Si la etiqueta esta dentro de un predio pero fuera de la interseccion,
+  ;;    relacionar la AFECTACIONES2 hija con ese mismo predio. El predio no se
+  ;;    devuelve como geometria, solo restringe la busqueda.
+  (if (and (null best) (= mode "AFECTACION") (not rejectedHuge))
+    (progn
+      (setq nearBest
+        (AS:find-afect-in-parent parentRec polys target pt nil))
+      (if nearBest (setq best nearBest))
+    )
+  )
+
+  ;; 5. Respaldo de proximidad reservado al modo PREDIO. En AFECTACION no
+  ;;    se elige una polilinea AFECTACIONES2 global cercana: puede pertenecer
+  ;;    a otro predio/sector. Esa busqueda queda limitada al predio padre.
+  (if (and (null best)
+           (or (/= mode "AFECTACION") (null parentRec))
+           (not rejectedHuge))
+    (progn
+      (setq nearBest nil bestScore 1e99 nearDist 1e99)
+      (foreach rec polys
+        (if (AS:poly-mode-layer-p rec mode)
+          (progn
+            (setq pts (AS:record-pts rec)
+                  d (AS:dist-pt-poly pt pts))
+            (if (and (< d 80.0)
+                     (or (/= mode "AFECTACION")
+                         (<= target 0.01)
+                         (<= (AS:area-ratio (nth 5 rec) target) 25.0)))
+              (progn
+                (setq sc (if (> target 0.01)
+                           (+ d (* 5.0 (min 20.0 (AS:area-ratio (nth 5 rec) target))))
+                           d))
+                (if (< sc bestScore)
+                  (setq bestScore sc nearBest rec nearDist d)
+                )
+              )
+            )
+          )
+        )
+      )
+      (if nearBest (setq best nearBest))
+    )
+  )
+
+  ;; 6. Segundo origen permitido: M_Pluma 0.10, solo cuando falta una
+  ;;    AFECTACIONES2 valida y siempre dentro del predio que contiene la etiqueta.
+  ;;    No se toma un hatch global si no se puede identificar su predio padre.
+  (if (and (null best) (= mode "AFECTACION"))
+    (progn
+      (setq nearBest
+        (AS:find-pluma-in-parent parentRec polys target pt))
+      (if nearBest (setq best nearBest))
+    )
+  )
+
+  (if best
+    (list (nth 0 best) (nth 1 best) (nth 2 best) (nth 3 best) (nth 4 best)
+          (cond
+            ((and (= mode "AFECTACION") (AS:pluma-record-p best)) "MPLUMA_FALLBACK")
+            ((and (= mode "AFECTACION") nearBest) "AFECTACION_VINCULADA")
+            (T "OK"))
+          (nth 10 best) (AS:record-pts best))
+    (list nil (- px 20.0) (- py 20.0) (+ px 20.0) (+ py 20.0)
+          (if (= mode "AFECTACION") "SIN_AFECTACION_CERRADA" "SOLO_TEXTO") nil nil)
+  )
+)
+
+(defun AS:find-poly-for-pt (pt polys areaAfect areaTotal / resAfec resZoom)
+  (setq resAfec (AS:find-poly-for-pt-mode pt polys areaAfect "AFECTACION" areaTotal))
+  (if (= (strcase *MODO_ENCUADRE*) "PREDIO")
+    (setq resZoom (AS:find-poly-for-pt-mode pt polys areaTotal "PREDIO" areaTotal))
+    (setq resZoom resAfec)
+  )
+  (list (nth 0 resAfec)
+        (nth 1 resZoom) (nth 2 resZoom) (nth 3 resZoom) (nth 4 resZoom)
+        (nth 5 resAfec) (nth 6 resAfec) (nth 7 resAfec))
+)
+
+;; Devuelve (minx miny maxx maxy status afectEnts)
+(defun AS:geom-for-code (code labelIdx polys areaAfect areaTotal /
+                         pts minx miny maxx maxy st first r ent src srcPts hatchMap pair
+                         afectEnts missing fallbackCount)
+  (setq pts (cdr (assoc code labelIdx)))
+  (if (null pts)
+    nil
+    (progn
+      (setq first T st "OK" afectEnts nil missing 0 hatchMap nil fallbackCount 0)
+      (foreach pt pts
+        (setq r (AS:find-poly-for-pt pt polys areaAfect areaTotal)
+              ent (nth 0 r)
+              src (nth 6 r)
+              srcPts (nth 7 r))
+        ;; La geometria secundaria (HATCH o polilinea M_Pluma) se copia a
+        ;; una LWPOLYLINE temporal por sector. Nunca se modifica la fuente.
+        (if (and ent (member src '("MPLUMA_POLY" "MPLUMA_HATCH")))
+          (if (setq pair (assoc (nth 0 r) hatchMap))
+            (setq ent (cdr pair))
+            (progn
+              (setq ent (AS:make-pluma-fallback-poly code srcPts))
+              (if ent
+                (progn
+                  (setq hatchMap (cons (cons (nth 0 r) ent) hatchMap)
+                        fallbackCount (1+ fallbackCount))
+                  (princ (strcat "\n[AFECTACION FALLBACK] " code
+                                 ": copia temporal de contorno M_Pluma 0.10 generada."))
+                )
+                (setq ent nil)
+              )
+            )
+          )
+        )
+        (if ent
+          (progn
+            (if (not (member ent afectEnts))
+              (setq afectEnts (cons ent afectEnts))
+            )
+            ;; Solo geometria cerrada validada aporta extension al encuadre;
+            ;; no se usa la caja de respaldo +/-20 m como si fuera afectacion.
+            (if first
+              (setq minx (nth 1 r) miny (nth 2 r)
+                    maxx (nth 3 r) maxy (nth 4 r)
+                    st (nth 5 r) first nil)
+              (progn
+                (if (< (nth 1 r) minx) (setq minx (nth 1 r)))
+                (if (< (nth 2 r) miny) (setq miny (nth 2 r)))
+                (if (> (nth 3 r) maxx) (setq maxx (nth 3 r)))
+                (if (> (nth 4 r) maxy) (setq maxy (nth 4 r)))
+                (if (= (nth 5 r) "OK") (setq st "OK"))
+              )
+            )
+          )
+          (setq missing (1+ missing))
+        )
+      )
+      (if (and (null afectEnts) (= missing (length pts)))
+        (princ (strcat "\n[ERROR GEOMETRIA] " code
+                       ": sin poligono AFECTACIONES2 valido ni contorno M_Pluma 0.10 confirmado por DV_GIS."))
+      )
+      (if afectEnts
+        (list minx miny maxx maxy
+              (cond
+                ((> missing 0) "PARCIAL_AFECTACION")
+                ((> fallbackCount 0) "MPLUMA_FALLBACK")
+                (T st))
+              (reverse afectEnts))
+        nil
+      )
+    )
+  )
+)
+
+;; =====================================================================
+;; POLILINEA 2D VERDE (#139B48) + HATCH GRIS (#939598) + RECTANGULO GUIA
+;; =====================================================================
+
+;; Crea LWPOLYLINE 2D normal cerrada (elevacion 0) lista para FULLPP
+(defun AS:create-2d-green-poly (pts layName / elist p)
+  (if (and pts (>= (length pts) 3))
+    (progn
+      (AS:ensure-layer layName *POLY_COLOR_ACI* *POLY_TRUECOLOR*)
+      (setq elist
+        (list
+          '(0 . "LWPOLYLINE")
+          '(100 . "AcDbEntity")
+          '(410 . "Model")
+          (cons 8 layName)
+          (cons 62 *POLY_COLOR_ACI*)
+          (cons 420 *POLY_TRUECOLOR*)
+          (cons 370 *POLY_LWEIGHT*)
+          '(100 . "AcDbPolyline")
+          (cons 90 (length pts))
+          '(70 . 1)
+          '(38 . 0.0)
+        )
+      )
+      (foreach p pts
+        (setq elist (append elist (list (list 10 (car p) (cadr p)))))
+      )
+      (entmakex elist)
+    )
+    nil
+  )
+)
+
+;; Crea rectangulo guia 2D en Espacio Modelo (capa no imprimible) para FULLPP
+(defun AS:create-table-guide-rect (x1 y1 x2 y2 layName / elist)
+  (AS:ensure-layer-ex layName *CUADRO_COLOR_ACI* nil 0)
+  (setq elist
+    (list
+      '(0 . "LWPOLYLINE")
+      '(100 . "AcDbEntity")
+      '(410 . "Model")
+      (cons 8 layName)
+      (cons 62 *CUADRO_COLOR_ACI*)
+      '(100 . "AcDbPolyline")
+      '(90 . 4)
+      '(70 . 1)
+      '(38 . 0.0)
+      (list 10 x1 y1)
+      (list 10 x2 y1)
+      (list 10 x2 y2)
+      (list 10 x1 y2)
+    )
+  )
+  (entmakex elist)
+)
+
+;; Crea HATCH solido gris #939598 con punto semilla interior + fallback _.-HATCH
+(defun AS:create-gray-hatch (pts plEnt layName /
+                             seedPt elist p hEnt m x1 y1 x2 y2 pad
+                             oldLay oldAssoc oldFill lastBefore ed)
+  (if (and pts (>= (length pts) 3))
+    (progn
+      (AS:ensure-layer layName *HATCH_COLOR_ACI* *HATCH_TRUECOLOR*)
+      (setq seedPt (AS:interior-pt pts))
+
+      ;; Intento 1: entmakex directo con punto semilla valido
+      (setq elist
+        (list
+          '(0 . "HATCH")
+          '(100 . "AcDbEntity")
+          '(410 . "Model")
+          (cons 8 layName)
+          (cons 62 *HATCH_COLOR_ACI*)
+          (cons 420 *HATCH_TRUECOLOR*)
+          '(100 . "AcDbHatch")
+          '(10 0.0 0.0 0.0)
+          '(210 0.0 0.0 1.0)
+          '(2 . "SOLID")
+          '(70 . 1)
+          '(71 . 0)
+          '(91 . 1)
+          '(92 . 2)
+          '(72 . 0)
+          '(73 . 1)
+          (cons 93 (length pts))
+        )
+      )
+      (foreach p pts
+        (setq elist (append elist (list (list 10 (car p) (cadr p)))))
+      )
+      (setq elist
+        (append elist
+          (list
+            '(97 . 0)
+            '(75 . 0)
+            '(76 . 1)
+            '(98 . 1)
+            (list 10 (car seedPt) (cadr seedPt))
+          )
+        )
+      )
+      (setq hEnt (entmakex elist))
+      ;; Asegurar que el HATCH se regenere antes de entrar a VPLAYER/plot.
+      (if hEnt
+        (progn
+          (if (/= (cdr (assoc 0 (entget hEnt))) "HATCH")
+            (setq hEnt nil)
+            (progn
+              (setq ed (entget hEnt))
+              (setq ed (AS:set-dxf ed 8 layName))
+              (setq ed (AS:set-dxf ed 62 *HATCH_COLOR_ACI*))
+              (setq ed (AS:set-dxf ed 420 *HATCH_TRUECOLOR*))
+              (entmod ed)
+              (entupd hEnt)
+            )
+          )
+        )
+      )
+
+      ;; Intento 2 (Respaldo): comando _.-HATCH sobre la LWPOLYLINE 2D creada
+      (if (and (null hEnt) plEnt)
+        (progn
+          (setq oldLay (getvar "CLAYER")
+                oldAssoc (getvar "HPASSOC")
+                oldFill (getvar "FILLMODE")
+                lastBefore (entlast)
+                m (AS:poly-metrics pts))
+          (setvar "FILLMODE" 1)
+          (setvar "HPASSOC" 0)
+          (setvar "CLAYER" layName)
+          (if m
+            (progn
+              (setq x1 (nth 0 m) y1 (nth 1 m) x2 (nth 2 m) y2 (nth 3 m)
+                    pad (max 5.0 (* 0.25 (max (- x2 x1) (- y2 y1)))))
+              (command "_.ZOOM" "_W" (list (- x1 pad) (- y1 pad))
+                                     (list (+ x2 pad) (+ y2 pad)))
+            )
+          )
+          (command "_.-HATCH" "_P" "_S" "_S" plEnt "" "")
+          (while (> (getvar "CMDACTIVE") 0) (command ""))
+          (setq hEnt (entlast))
+          (if (and hEnt (not (equal hEnt lastBefore))
+                   (= (cdr (assoc 0 (entget hEnt))) "HATCH"))
+            (progn
+              (setq ed (entget hEnt))
+              (setq ed (AS:set-dxf ed 8 layName))
+              (setq ed (AS:set-dxf ed 62 *HATCH_COLOR_ACI*))
+              (setq ed (AS:set-dxf ed 420 *HATCH_TRUECOLOR*))
+              (entmod ed)
+              (entupd hEnt)
+            )
+            (setq hEnt nil)
+          )
+          (setvar "CLAYER" oldLay)
+          (setvar "HPASSOC" oldAssoc)
+          (setvar "FILLMODE" oldFill)
+        )
+      )
+      hEnt
+    )
+    nil
+  )
+)
+
+;; Vertices numerados opcionales (desactivado por defecto para usar FULLPP)
+(defun AS:create-vertices (pts layName sc startNum /
+                           n i prevPt currPt nextPt
+                           dx1 dy1 l1 ux1 uy1 dx2 dy2 l2 ux2 uy2
+                           nx ny nl ox oy
+                           txtH offD dotR ptTxt num)
+  (if (and pts (>= (length pts) 3))
+    (progn
+      (AS:ensure-layer layName *VERT_COLOR_ACI* nil)
+      (setq n (length pts)
+            txtH (* *VERT_TEXT_MM* (/ sc 1000.0))
+            offD (* *VERT_OFFSET_MM* (/ sc 1000.0))
+            dotR (* *VERT_DOT_MM* (/ sc 1000.0))
+            i 0
+            num startNum)
+      (while (< i n)
+        (setq prevPt (nth (if (= i 0) (1- n) (1- i)) pts)
+              currPt (nth i pts)
+              nextPt (nth (if (= i (1- n)) 0 (1+ i)) pts))
+        (setq dx1 (- (car currPt) (car prevPt))
+              dy1 (- (cadr currPt) (cadr prevPt))
+              l1  (sqrt (+ (* dx1 dx1) (* dy1 dy1)))
+              dx2 (- (car nextPt) (car currPt))
+              dy2 (- (cadr nextPt) (cadr currPt))
+              l2  (sqrt (+ (* dx2 dx2) (* dy2 dy2))))
+        (if (< l1 1e-6) (setq l1 1.0))
+        (if (< l2 1e-6) (setq l2 1.0))
+        (setq ux1 (/ dx1 l1) uy1 (/ dy1 l1)
+              ux2 (/ dx2 l2) uy2 (/ dy2 l2)
+              nx (+ (- uy1) (- uy2))
+              ny (+ ux1 ux2)
+              nl (sqrt (+ (* nx nx) (* ny ny))))
+        (if (< nl 1e-4)
+          (setq nx (- uy2) ny ux2 nl 1.0)
+        )
+        (setq ox (/ nx nl) oy (/ ny nl))
+        (if (AS:pt-in-poly (+ (car currPt) (* ox (* 0.25 offD)))
+                           (+ (cadr currPt) (* oy (* 0.25 offD)))
+                           pts)
+          (setq ox (- ox) oy (- oy))
+        )
+        (setq ptTxt (list (+ (car currPt) (* ox offD))
+                          (+ (cadr currPt) (* oy offD))
+                          0.0))
+        (entmakex
+          (list
+            '(0 . "CIRCLE")
+            '(100 . "AcDbEntity")
+            '(410 . "Model")
+            (cons 8 layName)
+            (cons 62 *VERT_COLOR_ACI*)
+            '(100 . "AcDbCircle")
+            (list 10 (car currPt) (cadr currPt) 0.0)
+            (cons 40 dotR)
+          )
+        )
+        (entmakex
+          (list
+            '(0 . "TEXT")
+            '(100 . "AcDbEntity")
+            '(410 . "Model")
+            (cons 8 layName)
+            (cons 62 *VERT_COLOR_ACI*)
+            '(100 . "AcDbText")
+            (cons 10 ptTxt)
+            (cons 40 txtH)
+            (cons 1 (itoa num))
+            '(50 . 0.0)
+            '(72 . 1)
+            (cons 11 ptTxt)
+            '(100 . "AcDbText")
+            '(73 . 2)
+          )
+        )
+        (setq i (1+ i) num (1+ num))
+      )
+      num
+    )
+    startNum
+  )
+)
+
+;; Dibuja en Modelo: polilinea 2D verde + hatch gris + rectangulo guia para tabla FULLPP
+(defun AS:count-hatches-on-layer (layName / ss)
+  (if (and layName (/= layName ""))
+    (if (setq ss (ssget "_X" (list '(0 . "HATCH") (cons 8 layName) '(410 . "Model"))))
+      (sslength ss)
+      0
+    )
+    0
+  )
+)
+
+(defun AS:draw-sector-graphics (afectEnts sc polyLay hatchLay vertLay rectLay rectBox /
+                                oldCtab oldFill en rawPts pts nextNum plEnt hEnt)
+  (setq oldCtab (getvar "CTAB")
+        oldFill (getvar "FILLMODE")
+        nextNum 1
+        *AS_LAST_HATCH_POLYS* nil)
+  (setvar "CTAB" "Model")
+  (setvar "FILLMODE" 1)
+
+  (if afectEnts
+    (foreach en afectEnts
+      (setq rawPts (AS:poly-pts en)
+            pts (AS:clean-poly-pts rawPts *VERT_MIN_DIST*))
+      (if (and pts (>= (length pts) 3))
+        (progn
+          (setq pts (AS:orient-cw pts))
+          ;; 1. Polilinea 2D normal verde (elevacion 0) lista para FULLPP
+          (setq plEnt (AS:create-2d-green-poly pts polyLay))
+          ;; 2. Sombreado gris solido #939598
+          (if *MOSTRAR_HATCH*
+            (setq hEnt (AS:create-gray-hatch pts plEnt hatchLay))
+            (setq hEnt nil)
+          )
+          ;; Guardar la geometria exacta de cada relleno que SI se creo.
+          (if hEnt
+            (setq *AS_LAST_HATCH_POLYS* (append *AS_LAST_HATCH_POLYS* (list pts)))
+          )
+          ;; 3. Orden visual: Hatch atras, polilinea verde adelante
+          (if hEnt (command "_.DRAWORDER" hEnt "" "_B"))
+          (if plEnt (command "_.DRAWORDER" plEnt "" "_F"))
+          ;; 4. Vertices opcionales
+          (if *MOSTRAR_VERT*
+            (setq nextNum (AS:create-vertices pts vertLay sc nextNum))
+          )
+        )
+      )
+    )
+  )
+
+  ;; 5. Rectangulo guia cian (no imprimible) en Modelo para generar tabla con FULLPP
+  (if (and *MOSTRAR_CUADRO_GUIA* rectBox rectLay (/= rectLay ""))
+    (AS:create-table-guide-rect
+      (nth 0 rectBox) (nth 1 rectBox) (nth 2 rectBox) (nth 3 rectBox) rectLay)
+  )
+
+  ;; El sombreado SOLID necesita FILLMODE=1 para mostrarse tambien en viewports.
+  ;; Se deja activo (es una variable guardada en el DWG) para que regen/plot posteriores
+  ;; no oculten el relleno recien creado.
+  (setvar "FILLMODE" 1)
+  (setvar "CTAB" oldCtab)
+)
+
+
+;; =====================================================================
+;; LECTURA DE CSV (SEPARADOR | CON DETECCION DE RESPALDO)
+;; =====================================================================
+
+(defun AS:detect-sep (line)
+  (cond
+    ((AS:str-pos "|" line) "|")
+    ((and (AS:str-pos ";" line) (not (AS:str-pos "," line))) ";")
+    (T ",")
+  )
+)
+
+(defun AS:read-csv (filepath / f line sep parts rows isFirst)
+  (setq rows nil isFirst T sep "|")
+  (if (setq f (open filepath "r"))
+    (progn
+      (while (setq line (read-line f))
+        (setq line (AS:strip-bom line))
+        (if isFirst
+          (progn
+            (setq sep (AS:detect-sep line)
+                  isFirst nil)
+          )
+          (if (> (strlen (AS:trim line)) 0)
+            (progn
+              (setq parts (AS:split-char line sep))
+              (if (>= (length parts) 14)
+                (setq rows
+                  (cons
+                    (list
+                      (cons "CODIGO"     (strcase (AS:trim (nth 0 parts))))
+                      (cons "PROGINI"    (AS:trim (nth 1 parts)))
+                      (cons "PROGFIN"    (AS:trim (nth 2 parts)))
+                      (cons "LADO"       (AS:trim (nth 3 parts)))
+                      (cons "UC"         (AS:trim (nth 4 parts)))
+                      (cons "TITULARES"  (AS:trim (nth 5 parts)))
+                      (cons "PREDIO"     (AS:trim (nth 6 parts)))
+                      (cons "PREGISTRAL" (AS:trim (nth 7 parts)))
+                      (cons "SECTOR"     (AS:trim (nth 8 parts)))
+                      (cons "DISTRITO"   (AS:trim (nth 9 parts)))
+                      (cons "PROVINCIA"  (AS:trim (nth 10 parts)))
+                      (cons "DEPTO"      (AS:trim (nth 11 parts)))
+                      (cons "AREA_TOTAL" (atof (AS:trim (nth 12 parts))))
+                      (cons "AREA_AFECT" (atof (AS:trim (nth 13 parts))))
+                    )
+                    rows
+                  )
+                )
+              )
+            )
+          )
+        )
+      )
+      (close f)
+    )
+  )
+  (reverse rows)
+)
+
+(defun AS:get-csv-path (/ defp)
+  (setq defp (strcat (getvar "DWGPREFIX") *CSV_DEFAULT*))
+  (if (findfile defp)
+    defp
+    (getfiled "Selecciona el archivo SECTORES_101_LIMPIO.csv"
+              (getvar "DWGPREFIX") "csv" 0)
+  )
+)
+
+
+;; =====================================================================
+;; ESCALA, VIEWPORTS (vpMain, vpUbic, vpTabla), VPLAYER Y MEMBRETE
+;; =====================================================================
+
+(defun AS:pick-scale (polyW polyH vpW vpH / reqW reqH sw sh sReq chosen sc fallback)
+  (setq reqW (max (* polyW *MARGEN_ENCUADRE*) *MIN_VENTANA_M*)
+        reqH (max (* polyH *MARGEN_ENCUADRE*) *MIN_VENTANA_M*)
+        sw (/ (* reqW 1000.0) vpW)
+        sh (/ (* reqH 1000.0) vpH)
+        sReq (max sw sh)
+        chosen nil)
+  (foreach sc *ESCALAS_STD*
+    (if (and (null chosen) (>= (float sc) sReq))
+      (setq chosen (float sc))))
+  (if chosen
+    chosen
+    ;; Fuera del rango configurado: escalar en saltos enteros de 1000, nunca 134/627 etc.
+    (progn
+      (setq fallback (* 1000.0 (AS:ceil-positive (/ sReq 1000.0))))
+      (max fallback (float (car (last *ESCALAS_STD*))))
+    )
+  )
+)
+
+;; Devuelve (vpMain vpUbic vpTabla) separando siempre vpTabla por su capa *CAPA_VP_TABLA*
+(defun AS:find-vps (layName / ss i n en ed vpId vpW vpH area vh sc lay
+                              vpMain maxArea vpUbic bestUbicDiff diff vpTabla
+                              vpTablaArea vpTablaRank rank)
+  (setq ss (ssget "_X" (list '(0 . "VIEWPORT") (cons 410 layName)))
+        vpMain nil maxArea -1.0
+        vpUbic nil bestUbicDiff 1e99
+        vpTabla nil vpTablaArea 1e99 vpTablaRank 99)
+  (if ss
+    (progn
+      (setq i 0 n (sslength ss))
+      (while (< i n)
+        (setq en (ssname ss i)
+              ed (entget en)
+              vpId (cdr (assoc 69 ed))
+              vpW (cdr (assoc 40 ed))
+              vpH (cdr (assoc 41 ed))
+              vh  (cdr (assoc 45 ed))
+              lay (strcase (cdr (assoc 8 ed))))
+        (if (and vpId (> vpId 1) vpW vpH (> vpW 1.0) (> vpH 1.0))
+          (if (or (= lay (strcase *CAPA_VP_TABLA*))
+                  (= lay (strcase *CAPA_VP_TABLA_ALT*)))
+            (progn
+              (setq area (* vpW vpH)
+                    rank (if (= lay (strcase *CAPA_VP_TABLA_ALT*)) 0 1))
+              ;; CUADROS tiene prioridad sobre el nombre historico AUTO_VP_TABLA.
+              ;; Si hay mas de uno en la misma capa, se elige el de menor superficie.
+              (if (or (< rank vpTablaRank)
+                      (and (= rank vpTablaRank) (< area vpTablaArea)))
+                (setq vpTabla en vpTablaArea area vpTablaRank rank)
+              )
+            )
+            (progn
+              (setq area (* vpW vpH))
+              (if (> area maxArea)
+                (setq maxArea area vpMain en)
+              )
+              (if (and vh (> vh 0.0))
+                (progn
+                  (setq sc (/ (* vh 1000.0) vpH)
+                        diff (abs (- sc *ESCALA_UBIC*)))
+                  (if (and (< area 40000.0) (< diff bestUbicDiff))
+                    (setq bestUbicDiff diff vpUbic en)
+                  )
+                )
+              )
+            )
+          )
+        )
+        (setq i (1+ i))
+      )
+    )
+  )
+  (if (equal vpMain vpUbic) (setq vpUbic nil))
+  (list vpMain vpUbic vpTabla)
+)
+(defun AS:ensure-vp-on (vpEnt / ed st onFlag)
+  (setq ed (entget vpEnt)
+        st (if (assoc 90 ed) (cdr (assoc 90 ed)) 0)
+        onFlag (if (assoc 68 ed) (cdr (assoc 68 ed)) 0))
+  (if (or (= onFlag 0) (/= 0 (logand st 131072)))
+    (progn
+      (command "_.PSPACE")
+      (command "_.-VPORTS" "_ON" vpEnt "")
+      (setq ed (entget vpEnt))
+    )
+  )
+  (cdr (assoc 69 ed))
+)
+
+(defun AS:set-vp-view (vpEnt cx cy viewH lockMode / ed vpId status locked finalLock)
+  (command "_.PSPACE")
+  (setq vpId (AS:ensure-vp-on vpEnt)
+        ed (entget vpEnt)
+        status (if (assoc 90 ed) (cdr (assoc 90 ed)) 0)
+        locked (/= 0 (logand status 16384)))
+  (if (and vpId (> vpId 1))
+    (progn
+      (if locked (command "_.-VPORTS" "_L" "_OFF" vpEnt ""))
+      (command "_.MSPACE")
+      (setvar "CVPORT" vpId)
+      (command "_.ZOOM" "_C" (list cx cy 0.0) (rtos viewH 2 6))
+      (command "_.PSPACE")
+      (setq finalLock
+        (cond
+          ((= lockMode 'KEEP) locked)
+          (lockMode T)
+          (T nil)
+        )
+      )
+      (if finalLock (command "_.-VPORTS" "_L" "_ON" vpEnt ""))
+    )
+  )
+)
+
+(defun AS:set-vp-window (vpEnt x1 y1 x2 y2 lockMode / ed vpId status locked finalLock)
+  (command "_.PSPACE")
+  (setq vpId (AS:ensure-vp-on vpEnt)
+        ed (entget vpEnt)
+        status (if (assoc 90 ed) (cdr (assoc 90 ed)) 0)
+        locked (/= 0 (logand status 16384)))
+  (if (and vpId (> vpId 1))
+    (progn
+      (if locked (command "_.-VPORTS" "_L" "_OFF" vpEnt ""))
+      (command "_.MSPACE")
+      (setvar "CVPORT" vpId)
+      (AS:vp-zoom-anchored vpEnt x1 y1 x2 y2)
+      (command "_.PSPACE")
+      (setq finalLock
+        (cond
+          ((= lockMode 'KEEP) locked)
+          (lockMode T)
+          (T nil)
+        )
+      )
+      (if finalLock (command "_.-VPORTS" "_L" "_ON" vpEnt ""))
+    )
+  )
+)
+
+;; Redimensiona el rectangulo fisico del viewport de tabla a la proporcion de
+;; tableBounds. Mantiene fija la arista superior y luego encuadra los datos.
+(defun AS:fit-vp-physical-to-table (vpEnt bounds / ed p10 vpW oldH topY newH modelW modelH
+                                           margin newP10 vpId status locked x1 y1 x2 y2)
+  (if (and vpEnt bounds)
+    (progn
+      (command "_.PSPACE")
+      (setq ed (entget vpEnt)
+            p10 (cdr (assoc 10 ed))
+            vpW (cdr (assoc 40 ed))
+            oldH (cdr (assoc 41 ed))
+            x1 (nth 0 bounds) y1 (nth 1 bounds)
+            x2 (nth 2 bounds) y2 (nth 3 bounds)
+            modelW (- x2 x1)
+            modelH (- y2 y1)
+            margin (if *TABLA_MARGEN_MM* *TABLA_MARGEN_MM* 1.0)
+            status (if (assoc 90 ed) (cdr (assoc 90 ed)) 0)
+            locked (/= 0 (logand status 16384)))
+      (if (and p10 vpW oldH (> vpW (* 2.0 margin))
+               (> modelW 1e-9) (> modelH 1e-9))
+        (progn
+          (if locked (command "_.-VPORTS" "_L" "_OFF" vpEnt ""))
+          (setq topY (+ (cadr p10) (* 0.5 oldH))
+                newH (+ (* modelH (/ (- vpW (* 2.0 margin)) modelW))
+                        (* 2.0 margin))
+                newH (max 8.0 newH)
+                newP10 (list (car p10) (- topY (* 0.5 newH))
+                             (if (caddr p10) (caddr p10) 0.0))
+                ed (AS:set-dxf ed 10 newP10)
+                ed (AS:set-dxf ed 41 newH))
+          (if (entmod ed)
+            (progn
+              (entupd vpEnt)
+              ;; El zoom vuelve a encajar el contenido con el nuevo alto del marco.
+              (AS:set-vp-window vpEnt x1 y1 x2 y2 T)
+            )
+            (if locked (command "_.-VPORTS" "_L" "_ON" vpEnt ""))
+          )
+        )
+      )
+    )
+  )
+)
+
+;; Congela TODAS las capas (*) en el viewport indicado y descongela SOLO keepLayers
+(defun AS:set-vp-only-layers (vpEnt keepLayers / ed vpId status locked keepStr lay oldLay guardLay)
+  ;; Congela todas las capas en el viewport y descongela solo keepLayers.
+  ;; Cambia CLAYER antes del congelado global para evitar que una capa actual
+  ;; (en especial 0) permanezca visible por una excepcion de AutoCAD.
+  (command "_.PSPACE")
+  (setq oldLay (getvar "CLAYER")
+        guardLay (car keepLayers)
+        vpId (AS:ensure-vp-on vpEnt)
+        ed (entget vpEnt)
+        status (if (assoc 90 ed) (cdr (assoc 90 ed)) 0)
+        locked (/= 0 (logand status 16384)))
+  (if (and vpId (> vpId 1) keepLayers)
+    (progn
+      (foreach lay keepLayers
+        (if (and lay (/= lay "")) (AS:ensure-existing-layer-on lay)))
+      (if (and guardLay (tblsearch "LAYER" guardLay)) (setvar "CLAYER" guardLay))
+      (if locked (command "_.-VPORTS" "_L" "_OFF" vpEnt ""))
+      (command "_.MSPACE")
+      (setvar "CVPORT" vpId)
+      (command "_.VPLAYER" "_F" "*" "_C" "")
+      (while (> (getvar "CMDACTIVE") 0) (command ""))
+      ;; La capa 0 se congela explicitamente; no suele ser una capa cartografica deseada.
+      (command "_.VPLAYER" "_F" "0" "_C" "")
+      (while (> (getvar "CMDACTIVE") 0) (command ""))
+      (setq keepStr "")
+      (foreach lay keepLayers
+        (if (and lay (/= lay "") (tblsearch "LAYER" lay))
+          (setq keepStr (if (= keepStr "") lay (strcat keepStr "," lay))))
+      )
+      (if (/= keepStr "")
+        (progn
+          (command "_.VPLAYER" "_T" keepStr "_C" "")
+          (while (> (getvar "CMDACTIVE") 0) (command ""))))
+      (command "_.PSPACE")
+      (if (and oldLay (tblsearch "LAYER" oldLay)) (setvar "CLAYER" oldLay))
+      (if locked (command "_.-VPORTS" "_L" "_ON" vpEnt ""))
+      T
+    )
+    nil
+  )
+)
+
+;; Aislamiento estricto del viewport de tabla. La capa de tabla se hace
+;; temporalmente actual antes de congelar *, evitando que la capa 0 (o la
+;; capa actual heredada de la plantilla) quede visible por ser la capa actual.
+(defun AS:set-vp-table-only-layers (vpEnt keepLayers / ed vpId status locked keepStr lay
+                                           oldLay tableLay)
+  (command "_.PSPACE")
+  (setq oldLay (getvar "CLAYER")
+        tableLay (car keepLayers)
+        vpId (AS:ensure-vp-on vpEnt)
+        ed (entget vpEnt)
+        status (if (assoc 90 ed) (cdr (assoc 90 ed)) 0)
+        locked (/= 0 (logand status 16384)))
+  (if (and vpId (> vpId 1) tableLay (tblsearch "LAYER" tableLay))
+    (progn
+      (foreach lay keepLayers (AS:ensure-existing-layer-on lay))
+      (if locked (command "_.-VPORTS" "_L" "_OFF" vpEnt ""))
+      (command "_.MSPACE")
+      (setvar "CVPORT" vpId)
+      ;; Evita que el layer 0 sea inmune al congelado global por estar actual.
+      (setvar "CLAYER" tableLay)
+      (command "_.VPLAYER" "_F" "*" "_C" "")
+      (while (> (getvar "CMDACTIVE") 0) (command ""))
+      ;; Asegura tambien el congelado explicito del layer 0.
+      (command "_.VPLAYER" "_F" "0" "_C" "")
+      (while (> (getvar "CMDACTIVE") 0) (command ""))
+      (setq keepStr "")
+      (foreach lay keepLayers
+        (if (and lay (/= lay "") (tblsearch "LAYER" lay))
+          (setq keepStr (if (= keepStr "") lay (strcat keepStr "," lay)))
+        )
+      )
+      (if (/= keepStr "")
+        (progn
+          (command "_.VPLAYER" "_T" keepStr "_C" "")
+          (while (> (getvar "CMDACTIVE") 0) (command ""))
+        )
+      )
+      (command "_.PSPACE")
+      (if (and oldLay (tblsearch "LAYER" oldLay)) (setvar "CLAYER" oldLay))
+      (if locked (command "_.-VPORTS" "_L" "_ON" vpEnt ""))
+      T
+    )
+  )
+)
+
+(defun AS:set-mtext-str (en newStr / ed out rest chunk)
+  (setq ed (entget en) out nil)
+  (foreach pair ed
+    (if (not (member (car pair) '(1 3)))
+      (setq out (cons pair out))
+    )
+  )
+  (setq out (reverse out)
+        rest newStr)
+  (while (> (strlen rest) 250)
+    (setq chunk (substr rest 1 250)
+          rest (substr rest 251)
+          out (append out (list (cons 3 chunk))))
+  )
+  (setq out (append out (list (cons 1 rest))))
+  (entmod out)
+  (entupd en)
+)
+
+;; Actualizacion exacta de los 14 atributos del bloque MEMBRETE (identico a v4)
+(defun AS:compact-tag (tag / i ch code out)
+  ;; Unifica PROG. INICIAL, PROG INICIAL y PROGINICIAL.
+  (setq tag (strcase (if (= (type tag) 'STR) tag "")) i 1 out "")
+  (while (<= i (strlen tag))
+    (setq ch (substr tag i 1) code (ascii ch))
+    (if (or (and (>= code 48) (<= code 57))
+            (and (>= code 65) (<= code 90)))
+      (setq out (strcat out ch)))
+    (setq i (1+ i)))
+  out
+)
+
+(defun AS:strip-km-prefix (s / t1)
+  (setq t1 (AS:trim s))
+  (if (and (>= (strlen t1) 2) (= (strcase (substr t1 1 2)) "KM"))
+    (AS:trim (substr t1 3)) t1)
+)
+
+(defun AS:strip-km-suffix (s / t1 n)
+  (setq t1 (AS:trim s) n (strlen t1))
+  (if (and (>= n 2) (= (strcase (substr t1 (- n 1) 2)) "KM"))
+    (AS:trim (substr t1 1 (- n 2))) t1)
+)
+
+(defun AS:format-progress (raw / s p left right)
+  ;; Conserva el dato CSV; solo unifica la escritura km 69 + 234.
+  (setq s (AS:trim raw) p (AS:str-pos "+" s))
+  (if p
+    (progn
+      (setq left (AS:strip-km-prefix (substr s 1 p))
+            right (AS:strip-km-suffix (substr s (+ p 2))))
+      (strcat "km " left " + " right))
+    s)
+)
+
+(defun AS:normalize-title-name (s / i ch out lastSpace)
+  (setq s (AS:trim s) i 1 out "" lastSpace T)
+  (while (<= i (strlen s))
+    (setq ch (substr s i 1))
+    (if (member (ascii ch) '(9 32))
+      (if (not lastSpace) (setq out (strcat out " ") lastSpace T))
+      (setq out (strcat out ch) lastSpace nil))
+    (setq i (1+ i)))
+  (AS:trim out)
+)
+
+(defun AS:split-title-holders (raw / s up p delim a b d)
+  ;; Cada titular se separa en su propio renglon. Incluye el par del ejemplo.
+  (setq s (AS:trim raw) up (strcase s))
+  (cond
+    ((and (AS:str-pos "VEGA DE EUSTAQUIO" up)
+          (AS:str-pos "EUSTAQUIO ZAVALETA AUSBERTO ALEJANDRO" up))
+      (list "VEGA DE EUSTAQUIO SEGUNDA I."
+            "EUSTAQUIO ZAVALETA AUSBERTO ALEJANDRO"))
+    (T
+      (setq p nil delim nil)
+      (foreach d '(";" " / " " Y " " & " "\\P" "\\p")
+        (if (null p)
+          (progn
+            (setq p (AS:str-pos (strcase d) up))
+            (if p (setq delim d)))))
+      (if p
+        (progn
+          (setq a (AS:normalize-title-name (substr s 1 p))
+                b (AS:normalize-title-name (substr s (+ p (strlen delim) 1))))
+          (if (and (/= a "") (/= b "")) (list a b)
+            (list (AS:normalize-title-name s))))
+        (list (AS:normalize-title-name s)))))
+)
+
+(defun AS:format-titulares-mtext (raw / names name1 name2 hscale)
+  (setq names (AS:split-title-holders raw)
+        name1 (if names (car names) "")
+        name2 (if (cadr names) (cadr names) "")
+        hscale (rtos *TITULARES_NOMBRE_SCALE* 2 2))
+  (strcat "\\A1;TITULARES:\\P\\H" hscale "x;" name1
+          (if (/= name2 "") (strcat "\\P\\H" hscale "x;" name2) ""))
+)
+
+(defun AS:update-membrete (layName rec / ss i n en ed sub subEd tag tagN val changed subNew)
+  (setq ss (ssget "_X" (list '(0 . "INSERT") (cons 2 *BLOQUE_MEMB*) (cons 410 layName))))
+  (if ss
+    (progn
+      (setq i 0 n (sslength ss))
+      (while (< i n)
+        (setq en (ssname ss i) ed (entget en) changed nil)
+        (if (= (cdr (assoc 66 ed)) 1)
+          (progn
+            (setq sub (entnext en))
+            (while (and sub (/= (cdr (assoc 0 (setq subEd (entget sub)))) "SEQEND"))
+              (if (= (cdr (assoc 0 subEd)) "ATTRIB")
+                (progn
+                  (setq tag (if (assoc 2 subEd) (cdr (assoc 2 subEd)) "")
+                        tagN (AS:compact-tag tag)
+                        val nil)
+                  (cond
+                    ((= tagN "PROGINICIAL")
+                      (setq val (AS:format-progress (cdr (assoc "PROGINI" rec))))
+                    )
+                    ((= tagN "PROGFINAL")
+                      (setq val (AS:format-progress (cdr (assoc "PROGFIN" rec))))
+                    )
+                    ((= tagN "LADO")             (setq val (cdr (assoc "LADO" rec))))
+                    ((= tagN "UC")               (setq val (cdr (assoc "UC" rec))))
+                    ((= tagN "PREDIO")           (setq val (cdr (assoc "PREDIO" rec))))
+                    ((= tagN "PREGISTRAL")       (setq val (cdr (assoc "PREGISTRAL" rec))))
+                    ((= tagN "SECTOR")           (setq val (cdr (assoc "SECTOR" rec))))
+                    ((= tagN "DISTRITO")         (setq val (cdr (assoc "DISTRITO" rec))))
+                    ((= tagN "PROVINCIA")        (setq val (cdr (assoc "PROVINCIA" rec))))
+                    ((= tagN "DEPARTAMENTO")     (setq val (cdr (assoc "DEPTO" rec))))
+                    ((= tagN "CODIGO")           (setq val (cdr (assoc "CODIGO" rec))))
+                    ((= tagN "NRO")              (setq val (cdr (assoc "CODIGO" rec))))
+                    ((member tagN '("LAMINA" "LMINA")) (setq val (cdr (assoc "CODIGO" rec))))
+                  )
+                  (setq subNew subEd)
+                  (if (and val (assoc 1 subNew))
+                    (setq subNew (subst (cons 1 val) (assoc 1 subNew) subNew)))
+                  ;; Altura fija e idempotente, solo para las dos progresivas.
+                  (if (member tagN '("PROGINICIAL" "PROGFINAL"))
+                    (setq subNew (AS:set-dxf subNew 40 *MEMBRETE_PROG_MM*))
+                  )
+                  (if (or (and val (assoc 1 subNew))
+                          (member tagN '("PROGINICIAL" "PROGFINAL")))
+                    (progn (entmod subNew) (setq changed T)))
+                )
+              )
+              (setq sub (entnext sub))
+            )
+            (if changed (entupd en))
+          )
+        )
+        (setq i (1+ i))
+      )
+    )
+  )
+)
+
+;; Actualizacion exacta de textos sueltos (TITULARES, ESCALA, FECHA - identico a v4)
+(defun AS:update-loose-texts (layName rec scaleDenom / ss i n en ed full up escCount entLay)
+  (setq ss (ssget "_X" (list '(0 . "MTEXT,TEXT") (cons 410 layName)))
+        escCount 0)
+  (if ss
+    (progn
+      (setq i 0 n (sslength ss))
+      (while (< i n)
+        (setq en (ssname ss i)
+              ed (entget en)
+              entLay (if (assoc 8 ed) (strcase (cdr (assoc 8 ed))) "")
+              full (AS:text-full ed)
+              up (strcase full))
+        (cond
+          ((AS:str-pos "TITULARES" up)
+            (AS:set-mtext-str en (AS:format-titulares-mtext (cdr (assoc "TITULARES" rec))))
+            (if (= (cdr (assoc 0 (entget en))) "MTEXT")
+              (progn (entmod (AS:set-dxf (entget en) 75 0)) (entupd en)))
+          )
+          ((and (AS:str-pos "ESCALA" up)
+                (not (wcmatch entLay "AUTO_SEC_*_ESC_UBIC")))
+            (AS:set-mtext-str en (strcat "ESCALA:  1/" (AS:fmt-scale scaleDenom)))
+            (setq escCount (1+ escCount))
+          )
+          ((and (/= *FECHA_PLANO* "") (< (strlen full) 20)
+                (wcmatch full "*??.??.??*"))
+            (AS:set-mtext-str en (strcat "\\A1;" *FECHA_PLANO*)))
+        )
+        (setq i (1+ i))
+      )
+    )
+  )
+  (if (= escCount 0)
+    (princ (strcat "\n[AVISO ESCALA] No se encontro texto ESCALA en el layout " layName "."))
+  )
+  ;; La mascara se genera despues de actualizar la escala real del viewport principal.
+  (AS:mask-layout-scale-texts layName)
+  escCount
+)
+
+(defun AS:ceil-positive (x / n)
+  (setq n (fix x))
+  (if (> x n) (1+ n) (max 1 n))
+)
+
+(defun AS:sheet-name (code page / suf maxBase)
+  (if (= page 1)
+    code
+    (progn
+      (setq suf (strcat "_" (if (< page 10) "0" "") (itoa page))
+            maxBase (- 31 (strlen suf)))
+      (strcat (substr code 1 (min (strlen code) maxBase)) suf)
+    )
+  )
+)
+
+(defun AS:table-sheet-name (code partIndex / suf maxBase)
+  ;; Nombre reservado para la lamina adicional de tablas de cada pieza.
+  ;; Sufijo _T01... evita colisionar con las laminas cartograficas _02..._99.
+  (setq suf (strcat "_T" (if (< partIndex 10) "0" "") (itoa partIndex))
+        maxBase (- 31 (strlen suf)))
+  (strcat (substr code 1 (min (strlen code) maxBase)) suf)
+)
+
+(setq *AS_TABLE_LAYOUTS* nil)
+
+(defun AS:is-table-sheet (layoutName /)
+  (and layoutName *AS_TABLE_LAYOUTS*
+       (member (strcase layoutName) *AS_TABLE_LAYOUTS*))
+)
+
+(defun AS:delete-old-split-layouts (code / page nm oldTab)
+  ;; Quita solo los nombres reservados por esta rutina (_02..._99).
+  (setq oldTab (getvar "CTAB") page 2)
+  (while (<= page 99)
+    (setq nm (AS:sheet-name code page))
+    (if (AS:layout-exists-p nm)
+      (progn
+        (if (= (strcase (getvar "CTAB")) (strcase nm)) (setvar "CTAB" "Model"))
+        (command "_.LAYOUT" "_D" nm)
+      )
+    )
+    (setq page (1+ page))
+  )
+  ;; Elimina tambien las laminas de continuacion de tabla de ejecuciones previas.
+  (setq page 1)
+  (while (<= page 99)
+    (setq nm (AS:table-sheet-name code page))
+    (if (AS:layout-exists-p nm)
+      (progn
+        (if (= (strcase (getvar "CTAB")) (strcase nm)) (setvar "CTAB" "Model"))
+        (command "_.LAYOUT" "_D" nm)
+      )
+    )
+    (setq page (1+ page))
+  )
+  (if (AS:layout-exists-p oldTab) (setvar "CTAB" oldTab))
+)
+
+(defun AS:entdel-unlock-layer (en / ed lay lo layEd flags unlocked res restoreEd)
+  ;; Entdel temporalmente desbloquea la capa si hace falta y restaura su estado.
+  ;; Evita que textos/bloques heredados sobrevivan por estar en capas bloqueadas.
+  (setq ed (if en (entget en) nil)
+        lay (if ed (cdr (assoc 8 ed)) nil)
+        lo (if lay (tblobjname "LAYER" lay) nil)
+        layEd (if lo (entget lo) nil)
+        flags (if layEd (cdr (assoc 70 layEd)) 0)
+        unlocked nil)
+  (if (and lo (/= 0 (logand flags 4)))
+    (progn
+      (setq restoreEd (subst (cons 70 (logand flags (~ 4))) (assoc 70 layEd) layEd))
+      (if (entmod restoreEd)
+        (progn (entupd lo) (setq unlocked T)))
+    )
+  )
+  (setq res (if en (entdel en) nil))
+  (if unlocked
+    (progn
+      (setq layEd (entget lo))
+      (if layEd
+        (progn
+          (setq layEd (subst (cons 70 flags) (assoc 70 layEd) layEd))
+          (entmod layEd)
+          (entupd lo)))
+    )
+  )
+  (and res T)
+)
+
+(defun AS:paper-entity-bbox (en / obj mn mx res mnL mxL bb)
+  ;; Caja real de cualquier entidad de Papel: tambien incluye extents de INSERT,
+  ;; bloques de norte, textos alineados y MLeaders. Fallback DXF para casos no COM.
+  (vl-load-com)
+  (setq obj (vl-catch-all-apply 'vlax-ename->vla-object (list en))
+        bb nil)
+  (if (not (vl-catch-all-error-p obj))
+    (progn
+      (setq res (vl-catch-all-apply 'vla-GetBoundingBox (list obj 'mn 'mx)))
+      (if (not (vl-catch-all-error-p res))
+        (progn
+          (setq mnL (AS:ml-variant-list mn)
+                mxL (AS:ml-variant-list mx))
+          (if (and mnL mxL (>= (length mnL) 2) (>= (length mxL) 2))
+            (setq bb (list (car mnL) (cadr mnL) (car mxL) (cadr mxL)))))
+      )
+      (vlax-release-object obj)))
+  (if bb bb
+    (vl-catch-all-apply 'AS:ent-bbox (list en)))
+)
+
+(defun AS:clear-table-sheet-grid (layoutName / ss i en deleted remain)
+  ;; GRILLA_COORD es geometria de Papel; se elimina completa solo en el layout Txx.
+  (setq deleted 0
+        ss (ssget "_X" (list (cons 8 *CAPA_GRILLA*) (cons 410 layoutName))))
+  (if ss
+    (progn
+      (setq i 0)
+      (while (< i (sslength ss))
+        (setq en (ssname ss i))
+        (if (AS:entdel-unlock-layer en)
+          (setq deleted (1+ deleted)))
+        (setq i (1+ i)))))
+  (setq remain (ssget "_X" (list (cons 8 *CAPA_GRILLA*) (cons 410 layoutName))))
+  (princ (strcat "\n[CONTINUACION TABLA] Grilla GRILLA_COORD eliminada: "
+                 (itoa deleted) " | restante: "
+                 (if remain (itoa (sslength remain)) "0") "."))
+  (if remain (sslength remain) 0)
+)
+
+(defun AS:clear-table-sheet-map-furniture (layoutName vpMain keepEntities tableLay /
+                                              oldTab ed p10 vpW vpH x1 y1 x2 y2
+                                              clipSs clipHandles j vpEd clipH
+                                              ss i en eed typ lay bb deleted skipped handle gridRemain)
+  ;; Limpia exclusivamente la decoracion de mapa heredada por la copia _Txx.
+  ;; GRILLA_COORD es la grilla real de Papel; tambien se borran titulo, escala,
+  ;; datum y norte dentro de vpMain. Se conservan marco, recortes y MLeader del localizador.
+  (setq oldTab (getvar "CTAB") deleted 0 skipped 0 clipHandles nil)
+  (if (and layoutName vpMain (entget vpMain))
+    (progn
+      (setvar "CTAB" layoutName)
+      (command "_.PSPACE")
+      (setq ed (entget vpMain)
+            p10 (cdr (assoc 10 ed))
+            vpW (cdr (assoc 40 ed))
+            vpH (cdr (assoc 41 ed)))
+      (if (and p10 (numberp vpW) (numberp vpH) (> vpW 2.0) (> vpH 2.0))
+        (progn
+          ;; Quitar la grilla de Papel, no la capa de Modelo homonima del sector.
+          (AS:clear-table-sheet-grid layoutName)
+          (if (and *AS_LAST_GRID_LAYER* (/= *AS_LAST_GRID_LAYER* ""))
+            (AS:clear-layer-on-layout *AS_LAST_GRID_LAYER* layoutName))
+          ;; Guardar los contornos de recorte asociados a cada viewport.
+          (setq clipSs (ssget "_X" (list '(0 . "VIEWPORT") (cons 410 layoutName))))
+          (if clipSs
+            (progn
+              (setq j 0)
+              (while (< j (sslength clipSs))
+                (setq vpEd (entget (ssname clipSs j))
+                      clipH (if (assoc 340 vpEd) (cdr (assoc 340 vpEd)) nil))
+                (if clipH (setq clipHandles (cons clipH clipHandles)))
+                (setq j (1+ j)))))
+          ;; Margen interior de 0.75 mm: nunca se toca el marco de vpMain.
+          (setq x1 (- (car p10) (- (* 0.5 vpW) 0.75))
+                x2 (+ (car p10) (- (* 0.5 vpW) 0.75))
+                y1 (- (cadr p10) (- (* 0.5 vpH) 0.75))
+                y2 (+ (cadr p10) (- (* 0.5 vpH) 0.75))
+                ss (ssget "_X" (list (cons 410 layoutName))))
+          (if ss
+            (progn
+              (setq i 0)
+              (while (< i (sslength ss))
+                (setq en (ssname ss i)
+                      eed (entget en)
+                      typ (if (assoc 0 eed) (cdr (assoc 0 eed)) "")
+                      lay (if (assoc 8 eed) (cdr (assoc 8 eed)) "")
+                      handle (if (assoc 5 eed) (cdr (assoc 5 eed)) nil))
+                (if (and (/= typ "VIEWPORT")
+                         (or (null tableLay) (/= (strcase lay) (strcase tableLay)))
+                         (not (member handle clipHandles))
+                         (not (member en keepEntities)))
+                  (progn
+                    (setq bb (AS:paper-entity-bbox en))
+                    (if (and bb (not (vl-catch-all-error-p bb)) (>= (length bb) 4))
+                      (if (and (<= (nth 0 bb) x2) (>= (nth 2 bb) x1)
+                               (<= (nth 1 bb) y2) (>= (nth 3 bb) y1))
+                        (if (AS:entdel-unlock-layer en)
+                          (setq deleted (1+ deleted))
+                          (setq skipped (1+ skipped)))
+                        (setq skipped (1+ skipped)))
+                      (setq skipped (1+ skipped))))
+                  (setq skipped (1+ skipped)))
+                (setq i (1+ i)))))
+          ;; Comprobacion final en el layout duplicado: no debe quedar grilla de Papel.
+          (setq gridRemain (ssget "_X" (list (cons 8 *CAPA_GRILLA*) (cons 410 layoutName))))
+          (command "_.REGEN")
+          (princ (strcat "\n[CONTINUACION TABLA] Limpieza de vpMain: eliminadas="
+                         (itoa deleted) " | preservadas/fuera=" (itoa skipped)
+                         " | GRILLA_COORD restante="
+                         (if gridRemain (itoa (sslength gridRemain)) "0") ".")))
+        (princ (strcat "\n[CONTINUACION TABLA] No se pudo obtener el rectangulo de vpMain en " layoutName ".")))
+    )
+    (princ "\n[CONTINUACION TABLA] No se encontro vpMain para limpiar la lamina."))
+  (if (AS:layout-exists-p oldTab) (setvar "CTAB" oldTab))
+  deleted
+)
+
+(defun AS:panel-centers (cx cy reqW reqH vpW vpH / cols rows totalW totalH x0 y0 r c out)
+  (setq cols (AS:ceil-positive (/ reqW vpW))
+        rows (AS:ceil-positive (/ reqH vpH))
+        totalW (* cols vpW)
+        totalH (* rows vpH)
+        x0 (- cx (* 0.5 totalW))
+        y0 (- cy (* 0.5 totalH))
+        out nil r 0)
+  (while (< r rows)
+    (setq c 0)
+    (while (< c cols)
+      (setq out (append out
+        (list (list (+ x0 (* (+ c 0.5) vpW))
+                    (+ y0 (* (+ r 0.5) vpH)))))
+            c (1+ c))
+    )
+    (setq r (1+ r))
+  )
+  (list cols rows out)
+)
+
+(defun AS:draw-black-intersection-outlines (code pieces / lay pts p en)
+  ;; Contorno negro mas grueso sobre cada poligono de interseccion, sin alterar la fuente.
+  (setq lay (strcat "AUTO_SEC_" code "_CONTORNO_NEGRO"))
+  (setq *AS_LAST_OUTLINE_LAYER* lay)
+  (AS:ensure-layer-ex lay 7 nil 1)
+  (AS:clear-layer lay)
+  (foreach pts pieces
+    (if (and pts (>= (length pts) 3))
+      (progn
+        (setq en (entmakex
+          (append
+            (list '(0 . "LWPOLYLINE") '(100 . "AcDbEntity") '(410 . "Model")
+                  (cons 8 lay) '(62 . 7) '(370 . 50) '(100 . "AcDbPolyline")
+                  (cons 90 (length pts)) '(70 . 1) '(38 . 0.0))
+            (mapcar '(lambda (p) (list 10 (car p) (cadr p))) pts))))
+      )
+    )
+  )
+  lay
+)
+
+(defun AS:configure-split-layouts-CORE(code rec pBox polyLay hatchLay vertLay scaleDenom /
+                                   cx cy pw ph vps vpMain vpUbic vpTabla
+                                   edMain vpW vpH panelH partPolys partPts partMetrics
+                                   partCenters total names page nm vps2 main2 ubic2
+                                   uEd uH uViewH viewH i oldTab keep center partW partH partScale
+                                   tableLay tableOK allTablesOK ss partIdx partAnn vLay dLay haloLay kmInfo kmLay vertMm keepBase
+                                   tabNm tabVps tabMain tabUbic tabBlank tabOK tabMleaders tabUbicMleaders mlEn tableNames allSheets)
+  ;; Una lamina/PDF por cada polilinea afectada independiente generada en polyLay.
+  ;; Cada hoja calcula su propia escala comercial redondeada y su propio centro.
+  ;; El cuadro UTM se dibuja por separado en Espacio Papel con los vertices de esa pieza.
+  (if (and code pBox)
+    (progn
+      (setq *AS_PP_TOTAL_AREA_HA* (/ (cdr (assoc "AREA_TOTAL" rec)) 10000.0)
+            cx (* 0.5 (+ (nth 0 pBox) (nth 2 pBox)))
+            cy (* 0.5 (+ (nth 1 pBox) (nth 3 pBox)))
+            pw (- (nth 2 pBox) (nth 0 pBox))
+            ph (- (nth 3 pBox) (nth 1 pBox))
+            oldTab (getvar "CTAB")
+            tableLay (if *AS_LAST_TABLE_LAYER* *AS_LAST_TABLE_LAYER*
+                       (strcat "AUTO_SEC_" code "_ANOT_TABLA"))
+            partPolys nil
+            tableNames nil
+            *AS_TABLE_LAYOUTS* nil
+            ss (ssget "_X" (list '(0 . "LWPOLYLINE") (cons 8 polyLay) '(410 . "Model"))))
+      ;; Leer siempre las polilineas verdes creadas, haya HATCH o no.
+      (if ss
+        (progn
+          (setq i 0)
+          (while (< i (sslength ss))
+            (setq partPts (AS:poly-pts (ssname ss i)))
+            (if (and partPts (>= (length partPts) 3))
+              (setq partPolys (append partPolys (list partPts))))
+            (setq i (1+ i))
+          )
+        )
+      )
+      (setq total (length partPolys))
+      (if (> total 0) (AS:draw-black-intersection-outlines code partPolys))
+      (setvar "CTAB" code)
+      (setq vps (AS:find-vps code)
+            vpMain (nth 0 vps)
+            vpUbic (nth 1 vps)
+            vpTabla (nth 2 vps))
+      (if (and vpMain (> total 0))
+        (progn
+          (setq edMain (entget vpMain)
+                vpW (cdr (assoc 40 edMain))
+                vpH (cdr (assoc 41 edMain))
+                panelH (* vpH (/ scaleDenom 1000.0))
+                partCenters nil)
+          (foreach partPts partPolys
+            (setq partMetrics (AS:poly-metrics partPts))
+            (if partMetrics
+              (setq partCenters
+                (append partCenters
+                  (list (list (* 0.5 (+ (nth 0 partMetrics) (nth 2 partMetrics)))
+                              (* 0.5 (+ (nth 1 partMetrics) (nth 3 partMetrics)))))))
+              (setq partCenters (append partCenters (list (list cx cy))))
+            )
+          )
+          (setq total (min total (length partCenters)))
+          (if (> total 99)
+            (progn
+              (princ (strcat "\n[ERROR LAMINAS] " code " tiene " (itoa total)
+                             " geometria(s) afectada(s); el limite operativo es 99."))
+              nil
+            )
+            (progn
+              (princ (strcat "\n[INTERSECCIONES] " code ": " (itoa total)
+                             " polilinea(s) afectada(s); cada pieza tendra su lamina de mapa y, desde 26 vertices, su continuacion de tabla."))
+              (princ "\n[NOTA DV_GIS] El conteo corresponde a polilineas de afectacion ya separadas; no corta automaticamente una sola polilinea por cruces con DV_GIS.")
+              (AS:delete-old-split-layouts code)
+              (setq names (list code) page 2)
+              (while (<= page total)
+                (setq nm (AS:sheet-name code page))
+                (setvar "CTAB" code)
+                (command "_.LAYOUT" "_C" code nm)
+                (if (AS:layout-exists-p nm)
+                  (setq names (append names (list nm)))
+                  (princ (strcat "\n[ERROR LAMINAS] No se pudo crear el layout " nm))
+                )
+                (setq page (1+ page))
+              )
+              (if (/= (length names) total)
+                nil
+                (progn
+                  (setq keepBase (AS:build-keep-layers-map polyLay hatchLay vertLay)
+                        keepBase (AS:without-layer keepBase *AS_LAST_HALO_LAYER*)
+                        keepBase (AS:without-layer keepBase *AS_LAST_KM_LAYER*)
+                        i 0 partIdx 1 allTablesOK T allSheets nil)
+                  (foreach nm names
+                    (setq partPts (nth i partPolys)
+                          center (nth i partCenters)
+                          tabNm nil)
+                    (setvar "CTAB" nm)
+                    (command "_.PSPACE")
+                    (setq vps2 (AS:find-vps nm)
+                          main2 (nth 0 vps2)
+                          ubic2 (nth 1 vps2))
+                    (if main2
+                      (progn
+                        ;; Escala adaptativa e independiente: ajusta ancho y alto de esta pieza al viewport.
+                        (setq edMain (entget main2)
+                              vpW (cdr (assoc 40 edMain))
+                              vpH (cdr (assoc 41 edMain))
+                              partMetrics (AS:poly-metrics partPts)
+                              partW (if partMetrics (- (nth 2 partMetrics) (nth 0 partMetrics)) 0.0)
+                              partH (if partMetrics (- (nth 3 partMetrics) (nth 1 partMetrics)) 0.0)
+                              partScale (if (and (> vpW 0.0) (> vpH 0.0))
+                                          (AS:pick-scale partW partH vpW vpH)
+                                          scaleDenom)
+                              viewH (* vpH (/ partScale 1000.0)))
+                        (AS:set-vp-view main2 (car center) (cadr center) viewH 'KEEP)
+                        ;; Regenerar vertices/lados en capas por lamina: la escala es propia.
+                        (setq partAnn (AS:draw-part-annotations code partIdx partPts partScale nm)
+                              vLay (nth 0 partAnn) dLay (nth 1 partAnn)
+                              vertMm (nth 2 partAnn) haloLay (nth 3 partAnn)
+                              kmInfo (AS:copy-km20-labels code nm main2 partScale vertMm)
+                              kmLay (car kmInfo)
+                              keep (AS:without-layer keepBase *AS_LAST_VERT_LAYER*)
+                              keep (AS:without-layer keep *AS_LAST_DIST_LAYER*)
+                              keep (append keep (list haloLay vLay dLay kmLay)))
+                        (AS:set-vp-only-layers main2 keep)
+                        (if *GRILLA_ACTIVA* (AS:draw-grid nm main2 (car center) (cadr center)))
+                        ;; La Multileader roja apunta solo a la pieza de este PDF.
+                        (AS:update-sector-red-mleader nm main2 (list partPts) code)
+                      )
+                    )
+                    (if ubic2
+                      (progn
+                        (setq uEd (entget ubic2)
+                              uH (cdr (assoc 41 uEd))
+                              uViewH (* uH (/ *ESCALA_UBIC* 1000.0)))
+                        ;; El localizador conserva la vista general, pero su leader apunta solo a esta pieza.
+                        (AS:set-vp-view ubic2 cx cy uViewH 'KEEP)
+                        (AS:vp-freeze-layers ubic2
+                          (append *CAPAS_UBIC_OCULTAS*
+                            (list *AS_LAST_VERT_LAYER* *AS_LAST_HALO_LAYER* *AS_LAST_DIST_LAYER*
+                                  *AS_LAST_TABLE_LAYER* *AS_LAST_GRID_LAYER*
+                                  *AS_LAST_KM_LAYER* vLay haloLay dLay kmLay "C-ROAD-STAN-MAJR"
+                                  *AS_LAST_VIV_BORDER_LAYER* *AS_LAST_VIV_HATCH_LAYER* *AS_LAST_COLIND_LAYER*
+                                  *AS_LAST_OUTLINE_LAYER*)))
+                        (AS:update-sector-ubic-mleader nm ubic2 (list partPts)
+                          (cdr (assoc "SECTOR" rec)) code)
+                      )
+                    )
+                    ;; Hasta 25 vertices: cuadro en la lamina cartografica.
+                    ;; Desde 26: la lamina cartografica queda libre de tabla y se crea
+                    ;; una continuacion con el mismo rotulo/localizador y dos tablas.
+                    (if (<= (length partPts) 25)
+                      (progn
+                        (setq tableOK (AS:rebuild-part-table code partScale partPts
+                                          *AS_LAST_RECTBOX* tableLay nm))
+                        (if (not tableOK) (setq allTablesOK nil))
+                      )
+                      (progn
+                        (AS:clear-layer-on-layout tableLay nm)
+                        (setq tabNm (AS:table-sheet-name code partIdx))
+                        (setvar "CTAB" nm)
+                        (command "_.PSPACE")
+                        (command "_.LAYOUT" "_C" nm tabNm)
+                        (if (AS:layout-exists-p tabNm)
+                          (progn
+                            (setq tableNames (append tableNames (list tabNm))
+                                  *AS_TABLE_LAYOUTS* (append *AS_TABLE_LAYOUTS* (list (strcase tabNm))))
+                            (setvar "CTAB" tabNm)
+                            (command "_.PSPACE")
+                            (setq tabVps (AS:find-vps tabNm)
+                                  tabMain (nth 0 tabVps)
+                                  tabUbic (nth 1 tabVps)
+                                  tabMleaders (if tabMain (AS:ml-paper-candidates-in-vp tabNm tabMain) nil)
+                                  tabUbicMleaders (if tabUbic (AS:ml-paper-candidates-in-vp tabNm tabUbic) nil))
+                            ;; Los viewports grande y pequeno pueden solaparse en Papel.
+                            ;; Se quitan leaders de la vista cartografica, pero se excluyen
+                            ;; expresamente los leaders que pertenecen al viewport de ubicacion.
+                            (foreach mlEn tabMleaders
+                              (if (and (entget mlEn) (not (member mlEn tabUbicMleaders)))
+                                (entdel mlEn)))
+                            ;; Replicar el acabado final del viewport pequeno en la copia de tablas.
+                            (if tabUbic
+                              (progn
+                                (AS:set-vp-only-layers tabUbic (AS:build-keep-layers-ubic))
+                                (AS:apply-ubic-color-overrides tabUbic)
+                                (AS:draw-ubic-scale-label tabNm tabUbic)
+                              )
+                            )
+                            ;; En una hoja Txx no debe heredarse ninguna decoracion del mapa.
+                            ;; El viewport grande se apaga y se limpian grilla real, coordenadas,
+                            ;; titulo PLANO EN PLANTA, datum, escala y simbolo norte dentro de vpMain.
+                            (setq tabBlank (if tabMain (AS:pp-blank-table-viewport tabMain) nil))
+                            (if tabBlank
+                              (AS:clear-table-sheet-map-furniture tabNm tabMain tabUbicMleaders tableLay))
+                            (setq tabOK (and tabUbic tabBlank
+                              (AS:rebuild-part-table-over-main code partScale partPts
+                                tableLay tabNm tabMain)))
+                            (if (not tabUbic)
+                              (princ (strcat "\\n[ERROR TABLA CONTINUACION] No se encontro el viewport pequeno de ubicacion en " tabNm ".")))
+                            (if (not tabOK) (setq allTablesOK nil))
+                            (AS:update-membrete tabNm rec)
+                            (AS:update-loose-texts tabNm rec partScale)
+                          )
+                          (progn
+                            (setq allTablesOK nil)
+                            (princ (strcat "\n[ERROR TABLA CONTINUACION] No se pudo crear layout " tabNm "."))
+                          )
+                        )
+                      )
+                    )
+                    (AS:update-loose-texts nm rec partScale)
+                    ;; Orden del juego PDF: mapa de la pieza y, si corresponde, su tabla.
+                    (setq allSheets (append allSheets (list nm)))
+                    (if (and tabNm (AS:layout-exists-p tabNm))
+                      (setq allSheets (append allSheets (list tabNm))))
+                    (princ (strcat "\n[HOJA] " nm " | vertices=" (itoa (length partPts))
+                                   " | escala=1/" (AS:fmt-scale partScale)))
+                    (setq i (1+ i)
+                          partIdx (1+ partIdx))
+                  )
+                  (setvar "CTAB" code)
+                  (command "_.PSPACE")
+                  (command "_.REGENALL")
+                  (if (not allTablesOK)
+                    (progn
+                      (princ (strcat "\n[ERROR TABLAS] No se verificaron todos los cuadros UTM individuales de " code "."))
+                      (if (AS:layout-exists-p oldTab) (setvar "CTAB" oldTab))
+                      nil
+                    )
+                    (progn
+                      (princ (strcat "\n[OK LAMINAS] " code ": " (itoa total)
+                                     " lamina(s) cartograficas + " (itoa (length tableNames))
+                                     " continuacion(es) de tabla."))
+                      (if (AS:layout-exists-p oldTab) (setvar "CTAB" oldTab))
+                      allSheets
+                    )
+                  )
+                )
+              )
+            )
+          )
+        )
+        (progn
+          (princ (strcat "\n[ERROR LAMINAS] No se encontro vpMain o polilineas afectadas en " code "."))
+          nil
+        )
+      )
+    )
+    nil
+  )
+)
+
+;; Capas visibles en vpMain: DV_GIS, L53, extras, VERTICES, ANGULOS, polilinea verde, hatch
+(defun AS:draw-afect2-3d-copies (code regionBox / ss i n en ed flags bb srcLay srcEd aci tc lw lt
+                                      newLay src copyObj copied failed oldTab layObj layRec)
+  ;; Copia entidades POLYLINE 3D de AFECTACIONES2 a una capa limpia por sector.
+  ;; Se conserva el objeto 3D y su color: no se muestran los HATCH del layer fuente.
+  (vl-load-com)
+  (setq oldTab (getvar "CTAB")
+        srcLay "AFECTACIONES2"
+        newLay (strcat "AUTO_SEC_" code "_AFECT2_3D")
+        *AS_LAST_AFECT3D_LAYER* newLay
+        copied 0 failed 0)
+  (setvar "CTAB" "Model")
+  (setq srcEd (tblsearch "LAYER" srcLay)
+        aci (if (and srcEd (assoc 62 srcEd)) (abs (cdr (assoc 62 srcEd))) 3)
+        tc (if (and srcEd (assoc 420 srcEd)) (cdr (assoc 420 srcEd)) nil)
+        lw (if (and srcEd (assoc 370 srcEd)) (cdr (assoc 370 srcEd)) 25)
+        lt (if (and srcEd (assoc 6 srcEd)) (cdr (assoc 6 srcEd)) "Continuous"))
+  (AS:ensure-layer-ex newLay aci tc 1)
+  (setq layObj (tblobjname "LAYER" newLay))
+  (if layObj
+    (progn
+      (setq layRec (entget layObj)
+            layRec (AS:set-dxf layRec 370 lw)
+            layRec (AS:set-dxf layRec 6 lt))
+      (entmod layRec)))
+  (AS:clear-layer newLay)
+  (setq ss (if srcEd
+             (ssget "_X" (list '(0 . "POLYLINE") (cons 8 srcLay) '(410 . "Model")))
+             nil))
+  (if ss
+    (progn
+      (setq i 0 n (sslength ss))
+      (while (< i n)
+        (setq en (ssname ss i)
+              ed (entget en)
+              flags (if (assoc 70 ed) (cdr (assoc 70 ed)) 0)
+              bb (AS:ent-bbox en))
+        ;; Bit 8 = 3D Polyline. Se excluyen polilineas 2D y cualquier HATCH.
+        (if (and (/= 0 (logand flags 8)) bb (AS:bbox-intersects-p bb regionBox))
+          (progn
+            (setq src (vlax-ename->vla-object en)
+                  copyObj (vl-catch-all-apply 'vla-Copy (list src)))
+            (if (not (vl-catch-all-error-p copyObj))
+              (progn
+                (vl-catch-all-apply 'vlax-put-property (list copyObj 'Layer newLay))
+                (setq copied (1+ copied))
+              )
+              (setq failed (1+ failed))
+            )
+          )
+        )
+        (setq i (1+ i))
+      )
+    )
+  )
+  (if (> copied 0)
+    (princ (strcat "\n[AFECTACIONES2] Copias 3D: " (itoa copied)
+                   " en " newLay "; HATCH originales excluidos de los viewports."))
+    (princ "\n[AVISO AFECTACIONES2] No se hallaron POLYLINE 3D dentro de la extension del sector.")
+  )
+  (if (> failed 0) (princ (strcat "\n[AFECTACIONES2] Copias fallidas: " (itoa failed) ".")))
+  (if (AS:layout-exists-p oldTab) (setvar "CTAB" oldTab))
+  (list copied failed newLay)
+)
+
+(defun AS:build-keep-layers-ubic (/ out lay)
+  ;; El viewport de localizacion muestra cartografia, predios y vias, sin anotaciones.
+  (setq out (append *CAPAS_UBIC_VISIBLES*))
+  out
+)
+
+(defun AS:build-keep-layers-map (polyLay hatchLay vertLay / lst lay)
+  (setq lst (append *CAPAS_FIJAS_VP* *CAPAS_EXTRA_VP* *CAPAS_FULLPP_MAPA*
+                    (list "PREDIOS AFECTADOS" "PREDIOS_AFECTADOS" "Predios_Afectados")))
+  ;; AFECTACIONES2 se excluye: puede contener HATCH ademas de polilineas 3D.
+  ;; Las polilineas 3D se copian a una capa limpia y con el mismo color de origen.
+  (if (and *AS_LAST_AFECT3D_LAYER* (/= *AS_LAST_AFECT3D_LAYER* ""))
+    (setq lst (append lst (list *AS_LAST_AFECT3D_LAYER*))))
+  (if (and *AS_LAST_OUTLINE_LAYER* (/= *AS_LAST_OUTLINE_LAYER* ""))
+    (setq lst (append lst (list *AS_LAST_OUTLINE_LAYER*))))
+  (if (and polyLay (/= polyLay "")) (setq lst (append lst (list polyLay))))
+  (if (and *MOSTRAR_HATCH* hatchLay (/= hatchLay "")) (setq lst (append lst (list hatchLay))))
+  (if (and *MOSTRAR_VERT* vertLay (/= vertLay "")) (setq lst (append lst (list vertLay))))
+  (foreach lay (list *AS_LAST_VERT_LAYER* *AS_LAST_HALO_LAYER* *AS_LAST_DIST_LAYER* *AS_LAST_GRID_LAYER*
+                   *AS_LAST_KM_LAYER*
+                   *AS_LAST_VIV_BORDER_LAYER* *AS_LAST_VIV_HATCH_LAYER* *AS_LAST_COLIND_LAYER*)
+    (if (and lay (/= lay "")) (setq lst (append lst (list lay))))
+  )
+  lst
+)
+
+;; Capas visibles en vpTabla: EXCLUSIVAMENTE la tabla generada para el sector.
+;; No incluir capa 0 ni cuadro guia: ahi pueden existir lineas grises/magenta ajenas.
+(defun AS:build-keep-layers-table (rectLay /)
+  (if (and *AS_LAST_TABLE_LAYER* (/= *AS_LAST_TABLE_LAYER* ""))
+    (list *AS_LAST_TABLE_LAYER*)
+    nil
+  )
+)
+
+(defun AS:print-fullpp-guide (code sc hasVpTabla)
+  (princ "\n  --------------------------------------------------------------")
+  (princ (strcat "\n  [FULLPP PROPIO] Sector " code " | Escala: 1/" (AS:fmt-scale sc)))
+  (princ "\n    Ejecuta FULLPP_AUTO para volver a generar las anotaciones del sector.")
+  (princ "\n    Se dibujan circulos magenta y solo numeros en los vertices, iniciando al sur.")
+  (princ "\n    Las distancias se escriben como texto; no se dibujan angulos ni arcos en el plano.")
+  (princ "\n    El cuadro UTM incluye angulos interiores; no se dibujan en el plano.")
+  (if hasVpTabla
+    (princ "\n    [OK] Viewport CUADROS detectado; se ajusta y apaga despues de generar la tabla.")
+    (princ "\n    [AVISO] No hay viewport de tabla; revisa la plantilla antes de procesar.")
+  )
+  (princ "\n  --------------------------------------------------------------")
+)
+
+;; Aplica sector al layout: polilinea 2D verde + hatch gris + cuadro guia + VPs + VPLAYER + membrete
+;; =====================================================================
+;; MULTILEADER ROJA: flechas al centro de cada HATCH SOLID del sector
+;; La plantilla se clona por layout; solo se modifica la copia de ese layout.
+;; =====================================================================
+
+(defun AS:polygon-area-centroid (pts / prev curr cross area2 cxNum cyNum cx cy c)
+  (if (and pts (>= (length pts) 3))
+    (progn
+      (setq prev (last pts) area2 0.0 cxNum 0.0 cyNum 0.0)
+      (foreach curr pts
+        (setq cross (- (* (car prev) (cadr curr))
+                       (* (car curr) (cadr prev)))
+              area2 (+ area2 cross)
+              cxNum (+ cxNum (* (+ (car prev) (car curr)) cross))
+              cyNum (+ cyNum (* (+ (cadr prev) (cadr curr)) cross))
+              prev curr)
+      )
+      (if (> (abs area2) 1e-10)
+        (progn
+          ;; Centroide geometrico de area: divisor 3*area2.
+          (setq cx (/ cxNum (* 3.0 area2))
+                cy (/ cyNum (* 3.0 area2))
+                c (list cx cy))
+          ;; En poligonos concavos el centroide puede caer fuera del relleno.
+          (if (AS:pt-in-poly cx cy pts)
+            c
+            (AS:interior-pt pts)
+          )
+        )
+        (AS:interior-pt pts)
+      )
+    )
+    nil
+  )
+)
+
+(defun AS:ml-model-point-to-paper (pt vpEnt layoutName / oldTab vpId dcs pps result)
+  ;; Convierte WCS->DCS->PSDCS usando el viewport principal actualmente activo.
+  ;; La transformacion incluye escala, centro y giro del viewport.
+  (setq oldTab (getvar "CTAB") result nil)
+  (vl-catch-all-apply 'setvar (list "CTAB" layoutName))
+  (command "_.PSPACE")
+  (setq vpId (AS:ensure-vp-on vpEnt))
+  (if (and vpId (> vpId 1))
+    (progn
+      (command "_.MSPACE")
+      (setvar "CVPORT" vpId)
+      (setq dcs (trans (list (car pt) (cadr pt) 0.0) 0 2)
+            pps (trans dcs 2 3)
+            result (list (car pps) (cadr pps) 0.0))
+      (command "_.PSPACE")
+    )
+  )
+  (if (and oldTab (/= (strcase oldTab) (strcase (getvar "CTAB"))))
+    (setvar "CTAB" oldTab)
+  )
+  result
+)
+
+(defun AS:ml-variant-list (v / raw)
+  (setq raw v)
+  (if (= (type raw) 'VARIANT)
+    (setq raw (vlax-variant-value raw))
+  )
+  (if (= (type raw) 'SAFEARRAY)
+    (vlax-safearray->list raw)
+    (if (listp raw) raw nil)
+  )
+)
+
+(defun AS:ml-double-array (vals / sa)
+  (if (and vals (> (length vals) 0))
+    (progn
+      (setq sa (vlax-make-safearray vlax-vbDouble (cons 0 (1- (length vals)))))
+      (vlax-safearray-fill sa vals)
+      sa
+    )
+    nil
+  )
+)
+
+(defun AS:ml-line-indexes (obj / leaderCount k res out)
+  ;; GetLeaderLineIndexes requiere el indice del cluster (LeaderCount).
+  (setq res (vl-catch-all-apply 'vlax-get-property (list obj 'LeaderCount)))
+  (if (or (vl-catch-all-error-p res) (not (numberp res)))
+    nil
+    (progn
+      (setq leaderCount res k 0 out nil)
+      (while (< k leaderCount)
+        (setq res (vl-catch-all-apply 'vlax-invoke-method
+                     (list obj 'GetLeaderLineIndexes k)))
+        (if (not (vl-catch-all-error-p res))
+          (setq out (append out (AS:ml-variant-list res)))
+        )
+        (setq k (1+ k))
+      )
+      (AS:sort-nums out)
+    )
+  )
+)
+
+(defun AS:ml-line-vertices (obj lineIdx / res)
+  (setq res (vl-catch-all-apply 'vlax-invoke-method
+               (list obj 'GetLeaderLineVertices lineIdx)))
+  (if (vl-catch-all-error-p res)
+    nil
+    (AS:ml-variant-list res)
+  )
+)
+
+(defun AS:ml-set-line-tip (obj lineIdx target / verts vals arr res)
+  ;; Conserva todos los vertices, dogleg y punto de conexion; solo mueve la punta.
+  (setq verts (AS:ml-line-vertices obj lineIdx))
+  (if (and verts (>= (length verts) 6))
+    (progn
+      (setq vals (append target (cdddr verts))
+            arr (AS:ml-double-array vals)
+            res (vl-catch-all-apply 'vlax-invoke-method
+                   (list obj 'SetLeaderLineVertices lineIdx arr)))
+      (not (vl-catch-all-error-p res))
+    )
+    nil
+  )
+)
+
+(defun AS:ml-add-line-to-target (obj leaderIdx target baseVerts / vals arr res)
+  (if (and baseVerts (>= (length baseVerts) 6))
+    (progn
+      (setq vals (append target (cdddr baseVerts))
+            arr (AS:ml-double-array vals)
+            res (vl-catch-all-apply 'vlax-invoke-method
+                   (list obj 'AddLeaderLine leaderIdx arr)))
+      (not (vl-catch-all-error-p res))
+    )
+    nil
+  )
+)
+
+(defun AS:ml-fit-lines-to-targets (obj targets / indexes targetCount firstIdx baseVerts leaderIdx
+                                      res idx ok addTarget remaining prevCount refreshed)
+  ;; Mantiene una sola Multileader/anotacion y adapta su numero de ramas a los rellenos.
+  (setq indexes (AS:ml-line-indexes obj)
+        targetCount (length targets)
+        ok T)
+  (if (or (null indexes) (= targetCount 0))
+    nil
+    (progn
+      (setq firstIdx (car indexes)
+            baseVerts (AS:ml-line-vertices obj firstIdx)
+            res (vl-catch-all-apply 'vlax-invoke-method
+                   (list obj 'GetLeaderIndex firstIdx)))
+      (if (or (vl-catch-all-error-p res) (null baseVerts) (< (length baseVerts) 6))
+        nil
+        (progn
+          (setq leaderIdx res)
+          ;; Quitar ramas sobrantes (de atras hacia adelante), sin tocar la anotacion.
+          (while (and ok (> (length indexes) targetCount))
+            (setq prevCount (length indexes)
+                  idx (car (last indexes))
+                  res (vl-catch-all-apply 'vlax-invoke-method
+                         (list obj 'RemoveLeaderLine idx)))
+            (if (vl-catch-all-error-p res)
+              (setq ok nil indexes nil)
+              (progn
+                (setq refreshed (AS:ml-line-indexes obj))
+                (if (< (length refreshed) prevCount)
+                  (setq indexes refreshed)
+                  (setq ok nil indexes nil)
+                )
+              )
+            )
+          )
+          (if (and ok indexes)
+            (progn
+              ;; Anadir una rama por cada relleno faltante a la misma anotacion.
+              (while (and ok indexes (< (length indexes) targetCount))
+                (setq prevCount (length indexes)
+                      addTarget (nth prevCount targets))
+                (if (AS:ml-add-line-to-target obj leaderIdx addTarget baseVerts)
+                  (progn
+                    (setq refreshed (AS:ml-line-indexes obj))
+                    (if (> (length refreshed) prevCount)
+                      (setq indexes refreshed)
+                      (setq ok nil indexes nil)
+                    )
+                  )
+                  (setq ok nil indexes nil)
+                )
+              )
+              ;; Poner cada punta sobre su propio relleno.
+              (if (and ok indexes (= (length indexes) targetCount))
+                (progn
+                  (setq remaining targets)
+                  (foreach idx indexes
+                    (if remaining
+                      (progn
+                        (if (not (AS:ml-set-line-tip obj idx (car remaining)))
+                          (setq ok nil)
+                        )
+                        (setq remaining (cdr remaining))
+                      )
+                    )
+                  )
+                  (if ok
+                    (vl-catch-all-apply 'vlax-invoke-method (list obj 'Update))
+                  )
+                )
+                (setq ok nil)
+              )
+              (if ok targetCount nil)
+            )
+            nil
+          )
+        )
+      )
+    )
+  )
+)
+
+(defun AS:ml-paper-points-valid-p (pts / ok p)
+  (setq ok T)
+  (foreach p pts
+    (if (or (null p) (not (numberp (car p))) (not (numberp (cadr p))))
+      (setq ok nil)
+    )
+  )
+  ok
+)
+
+(defun AS:ml-red-p (ed / c tc lay layEd layC)
+  (setq c (if (assoc 62 ed) (cdr (assoc 62 ed)) nil)
+        tc (if (assoc 420 ed) (cdr (assoc 420 ed)) nil)
+        lay (if (assoc 8 ed) (cdr (assoc 8 ed)) "0")
+        layEd (tblsearch "LAYER" lay)
+        layC (if (and layEd (assoc 62 layEd)) (cdr (assoc 62 layEd)) nil))
+  (or (= c 1)
+      (= tc 16711680)
+      (and (or (null c) (= c 256)) (= layC 1))
+  )
+)
+
+(defun AS:ml-get-text (obj / res)
+  (setq res (vl-catch-all-apply 'vlax-get-property (list obj 'TextString)))
+  (if (or (vl-catch-all-error-p res) (not (= (type res) 'STR))) nil res)
+)
+
+(defun AS:ml-text-has-area-p (txt)
+  ;; Etiquetas gestionadas por el automatismo: principal o localizacion.
+  (and (= (type txt) 'STR)
+       (or (vl-string-search "AFECTADA" (strcase txt))
+           (vl-string-search "CODIGO" (strcase txt))
+           (vl-string-search "SECTOR" (strcase txt))))
+)
+
+(defun AS:ml-block-area-ids (obj / nameRes app docRes blocksRes defRes blockDef
+                                   item objName oid val ids)
+  ;; Para MLeader con contenido de bloque, recuperar los ObjectID de los atributos
+  ;; cuyo valor actual contiene "AFECTADA".
+  (vl-load-com)
+  (setq ids nil
+        nameRes (vl-catch-all-apply 'vlax-get-property (list obj 'ContentBlockName)))
+  (if (and (not (vl-catch-all-error-p nameRes)) (= (type nameRes) 'STR) (/= nameRes ""))
+    (progn
+      (setq app (vlax-get-acad-object)
+            docRes (vl-catch-all-apply 'vlax-get-property (list app 'ActiveDocument)))
+      (if (not (vl-catch-all-error-p docRes))
+        (progn
+          (setq blocksRes (vl-catch-all-apply 'vlax-get-property (list docRes 'Blocks)))
+          (if (not (vl-catch-all-error-p blocksRes))
+            (progn
+              (setq defRes (vl-catch-all-apply 'vla-Item (list blocksRes nameRes)))
+              (if (not (vl-catch-all-error-p defRes))
+                (progn
+                  (setq blockDef defRes)
+                  (vlax-for item blockDef
+                    (setq objName (vl-catch-all-apply 'vlax-get-property (list item 'ObjectName)))
+                    (if (and (not (vl-catch-all-error-p objName))
+                             (= (strcase objName) "ACDBATTRIBUTEDEFINITION"))
+                      (progn
+                        (setq oid (vl-catch-all-apply 'vlax-get-property (list item 'ObjectID)))
+                        (if (not (vl-catch-all-error-p oid))
+                          (progn
+                            (setq val (vl-catch-all-apply 'vlax-invoke-method
+                                         (list obj 'GetBlockAttributeValue oid)))
+                            (if (and (not (vl-catch-all-error-p val))
+                                     (AS:ml-text-has-area-p val))
+                              (setq ids (append ids (list oid)))
+                            )
+                          )
+                        )
+                      )
+                    )
+                  )
+                )
+              )
+            )
+          )
+        )
+      )
+    )
+  )
+  ids
+)
+
+(defun AS:ml-entity-has-area-text-p (en / objRes obj txt ed item found)
+  ;; Leer ActiveX, DXF MText y atributos de bloque para identificar la etiqueta.
+  (setq found nil
+        objRes (vl-catch-all-apply 'vlax-ename->vla-object (list en)))
+  (if (not (vl-catch-all-error-p objRes))
+    (progn
+      (setq obj objRes txt (AS:ml-get-text obj))
+      (if (AS:ml-text-has-area-p txt) (setq found T))
+      (if (not found)
+        (if (AS:ml-block-area-ids obj) (setq found T))
+      )
+    )
+  )
+  (if (not found)
+    (progn
+      (setq ed (entget en))
+      (foreach item ed
+        (if (and (member (car item) '(300 302 304))
+                 (AS:ml-text-has-area-p (cdr item)))
+          (setq found T)
+        )
+      )
+    )
+  )
+  found
+)
+
+(defun AS:ml-dxf-has-content-p (en desired / ed item ok)
+  ;; MULTILEADER almacena el texto visible en el contexto MText (304) y
+  ;; tambien conserva el texto por defecto (300); revisar ambos grupos.
+  (setq ed (entget en) ok nil)
+  (foreach item ed
+    (if (and (member (car item) '(300 302 304))
+             (= (type (cdr item)) 'STR)
+             (vl-string-search (strcase desired) (strcase (cdr item))))
+      (setq ok T)
+    )
+  )
+  ok
+)
+
+(defun AS:ml-dxf-set-content (en desired / ed newEd changed pair modRes)
+  ;; Respaldo cuando TextString de ActiveX devuelve exito pero no persiste
+  ;; el contenido en el contexto MText de la entidad.
+  (setq ed (entget en) changed 0 newEd nil)
+  (foreach pair ed
+    (if (and (= (type (cdr pair)) 'STR)
+             (or (member (car pair) '(300 304))
+                 (and (= (car pair) 302)
+                      (or (AS:ml-text-has-area-p (cdr pair))
+                          (vl-string-search "CODIGO" (strcase (cdr pair)))
+                          (vl-string-search "SECTOR" (strcase (cdr pair)))))))
+      (progn
+        (setq newEd (cons (cons (car pair) desired) newEd)
+              changed (1+ changed))
+      )
+      (setq newEd (cons pair newEd))
+    )
+  )
+  (setq newEd (reverse newEd))
+  (setq modRes
+    (if (> changed 0)
+      (vl-catch-all-apply 'entmod (list newEd))
+      nil
+    )
+  )
+  (if (and modRes (not (vl-catch-all-error-p modRes)))
+    (progn
+      (entupd en)
+      (AS:ml-dxf-has-content-p en desired)
+    )
+    nil
+  )
+)
+
+(defun AS:ml-set-block-area-text (obj desired / ids id putRes getRes ok)
+  ;; Soporte para Multileader cuyo contenido sea un bloque con atributo.
+  ;; Autodesk requiere el ObjectID de la definicion de atributo para SetBlockAttributeValue.
+  (setq ids (AS:ml-block-area-ids obj) ok nil)
+  (foreach id ids
+    (setq putRes (vl-catch-all-apply 'vlax-invoke-method
+                  (list obj 'SetBlockAttributeValue id desired)))
+    (if (not (vl-catch-all-error-p putRes))
+      (progn
+        (setq getRes (vl-catch-all-apply 'vlax-invoke-method
+                      (list obj 'GetBlockAttributeValue id)))
+        (if (and (not (vl-catch-all-error-p getRes))
+                 (AS:ml-text-has-area-p getRes)
+                 (vl-string-search (strcase desired) (strcase getRes)))
+          (setq ok T)
+        )
+      )
+    )
+  )
+  (vl-catch-all-apply 'vlax-invoke-method (list obj 'Update))
+  ok
+)
+
+(defun AS:ml-set-block-text (obj desired / ids id putRes getRes ok)
+  ;; Contenido de bloque de una Multileader: escribir y verificar el atributo.
+  (setq ids (AS:ml-block-area-ids obj) ok nil)
+  (foreach id ids
+    (setq putRes (vl-catch-all-apply 'vlax-invoke-method
+                  (list obj 'SetBlockAttributeValue id desired)))
+    (if (not (vl-catch-all-error-p putRes))
+      (progn
+        (setq getRes (vl-catch-all-apply 'vlax-invoke-method
+                      (list obj 'GetBlockAttributeValue id)))
+        (if (and (not (vl-catch-all-error-p getRes))
+                 (vl-string-search (strcase desired) (strcase getRes)))
+          (setq ok T)
+        )
+      )
+    )
+  )
+  (vl-catch-all-apply 'vlax-invoke-method (list obj 'Update))
+  ok
+)
+
+(defun AS:ml-set-text-value (obj en desired / putRes updRes getRes ok)
+  ;; Setter comun para texto MText o contenido de bloque de la Multileader.
+  (vl-load-com)
+  (setq ok (AS:ml-set-block-text obj desired))
+  (if (not ok)
+    (progn
+      (setq putRes (vl-catch-all-apply 'vlax-put-property (list obj 'TextString desired)))
+      (if (not (vl-catch-all-error-p putRes))
+        (progn
+          (setq updRes (vl-catch-all-apply 'vlax-invoke-method (list obj 'Update)))
+          (if (not (vl-catch-all-error-p updRes))
+            (progn
+              (entupd en)
+              (setq getRes (AS:ml-get-text obj))
+              (if (and getRes (vl-string-search (strcase desired) (strcase getRes)))
+                (setq ok T)
+              )
+            )
+          )
+        )
+      )
+    )
+  )
+  (if (not ok)
+    (if (AS:ml-dxf-set-content en desired) (setq ok T))
+  )
+  (if (not ok)
+    (progn
+      (setq getRes (AS:ml-get-text obj))
+      (if (and getRes (vl-string-search (strcase desired) (strcase getRes)))
+        (setq ok T)
+      )
+      (if (and (not ok) (AS:ml-dxf-has-content-p en desired)) (setq ok T))
+    )
+  )
+  ok
+)
+
+(defun AS:ml-set-sector-text (obj en code / desired)
+  ;; Plano principal: dos lineas, con la identificacion de la interseccion.
+  (setq desired (strcat "AREA AFECTADA:\\P" code))
+  (AS:ml-set-text-value obj en desired)
+)
+
+(defun AS:ml-set-ubic-text (obj en code sectorName / desired)
+  ;; Dentro de la Multileader queda unicamente el codigo.
+  (setq desired (strcat "CODIGO: " code))
+  (AS:ml-set-text-value obj en desired)
+)
+
+(defun AS:clear-sector-name-labels (layoutName / ss i en ed lay)
+  ;; Elimina el texto y la mascara de TODAS las etiquetas de nombre heredadas al clonar layouts.
+  (setq ss (ssget "_X" (list '(0 . "TEXT,MTEXT,SOLID") (cons 410 layoutName))))
+  (if ss
+    (progn
+      (setq i 0)
+      (while (< i (sslength ss))
+        (setq en (ssname ss i) ed (entget en) lay (strcase (cdr (assoc 8 ed))))
+        (if (and lay (wcmatch lay "AUTO_SEC_*_NOMBRE")) (entdel en))
+        (setq i (1+ i))))
+  )
+  T
+)
+
+(defun AS:draw-sector-name-label (layoutName mlEnt sectorName / lay obj loc res bb mn mx
+                                   p x y h w pad x1 y1 x2 y2 solid txt oldTab)
+  ;; Nombre independiente, sin la palabra SECTOR y sin rama de Multileader.
+  ;; Se ancla debajo del texto del leader y se protege con una mascara blanca vectorial.
+  (if (and layoutName mlEnt (= (type sectorName) 'STR) (/= (AS:trim sectorName) ""))
+    (progn
+      (setq lay (strcat "AUTO_SEC_" layoutName "_NOMBRE")
+            oldTab (getvar "CTAB")
+            h 1.80
+            w (* h (max 4.0 (* 0.72 (strlen sectorName))))
+            pad 0.65)
+      (AS:ensure-layer-ex lay 7 nil 1)
+      (AS:clear-sector-name-labels layoutName)
+      (AS:clear-layer-on-layout lay layoutName)
+      (setq obj (vl-catch-all-apply 'vlax-ename->vla-object (list mlEnt))
+            loc nil)
+      (if (not (vl-catch-all-error-p obj))
+        (progn
+          (setq res (vl-catch-all-apply 'vlax-get-property (list obj 'TextLocation)))
+          (if (not (vl-catch-all-error-p res))
+            (setq loc (AS:ml-variant-list res))
+          )
+        )
+      )
+      (if (and loc (>= (length loc) 2))
+        (setq x (car loc) y (- (cadr loc) (* 1.30 h)))
+        (progn
+          (setq bb (AS:ml-bbox-ps mlEnt))
+          (if bb
+            (progn
+              (setq mn (car bb) mx (cadr bb)
+                    x (car mn) y (- (cadr mn) (* 1.30 h)))
+            )
+          )
+        )
+      )
+      (if (and x y)
+        (progn
+          (setq x1 (- x pad) y1 (- y (* 0.25 h) pad)
+                x2 (+ x w pad) y2 (+ y h pad))
+          (setvar "CTAB" layoutName)
+          (command "_.PSPACE")
+          ;; Crear primero el texto y medir sus extensiones reales. La mascara
+          ;; se ajusta al ancho completo (incluidos glifos anchos), no a una
+          ;; estimacion basada en la cantidad de caracteres.
+          (setq txt
+            (entmakex
+              (list '(0 . "TEXT") '(100 . "AcDbEntity") '(67 . 1)
+                    (cons 410 layoutName) (cons 8 lay) '(62 . 7) '(370 . 13)
+                    '(100 . "AcDbText") (cons 10 (list x y 0.0))
+                    (cons 40 h) (cons 1 sectorName) '(50 . 0.0)
+                    '(72 . 0) '(73 . 0))))
+          (if txt
+            (progn
+              (entupd txt)
+              (setq bb (AS:ml-bbox-ps txt))
+              (if (and bb (car bb) (cadr bb))
+                (setq x1 (- (car (car bb)) pad)
+                      y1 (- (cadr (car bb)) pad)
+                      x2 (+ (car (cadr bb)) pad)
+                      y2 (+ (cadr (cadr bb)) pad)))
+            )
+          )
+          (setq solid
+            (entmakex
+              (list '(0 . "SOLID") '(100 . "AcDbEntity") '(67 . 1)
+                    (cons 410 layoutName) (cons 8 lay)
+                    '(62 . 7) '(420 . 16777215) '(370 . 0)
+                    '(100 . "AcDbTrace")
+                    (cons 10 (list x1 y1 0.0))
+                    (cons 11 (list x2 y1 0.0))
+                    (cons 12 (list x1 y2 0.0))
+                    (cons 13 (list x2 y2 0.0))))
+          )
+          (if solid (command "_.DRAWORDER" solid "" "_B"))
+          (if (AS:layout-exists-p oldTab) (setvar "CTAB" oldTab))
+          (if (and solid txt) T nil)
+        )
+        (progn
+          (if (AS:layout-exists-p oldTab) (setvar "CTAB" oldTab))
+          nil
+        )
+      )
+    )
+    nil
+  )
+)
+
+(defun AS:ml-bbox-ps (en / obj mn mx res mnL mxL)
+  ;; Extensiones reales de una Multileader de Espacio Papel.
+  ;; GetBoundingBox devuelve coordenadas WCS del espacio propietario (aqui Papel).
+  (vl-load-com)
+  (setq obj (vl-catch-all-apply 'vlax-ename->vla-object (list en))
+        mn nil mx nil)
+  (if (not (vl-catch-all-error-p obj))
+    (progn
+      (setq res (vl-catch-all-apply 'vla-GetBoundingBox (list obj 'mn 'mx)))
+      (if (not (vl-catch-all-error-p res))
+        (progn
+          (setq mnL (AS:ml-variant-list mn)
+                mxL (AS:ml-variant-list mx))
+          (if (and mnL mxL (>= (length mnL) 2) (>= (length mxL) 2))
+            (list mnL mxL)
+            nil
+          )
+        )
+        nil
+      )
+    )
+    nil
+  )
+)
+
+(defun AS:ml-rect-overlap-p (a b)
+  (and a b (< (nth 0 a) (nth 2 b)) (> (nth 2 a) (nth 0 b))
+       (< (nth 1 a) (nth 3 b)) (> (nth 3 a) (nth 1 b)))
+)
+
+(defun AS:ml-point-in-rect-p (p r)
+  (and p r (>= (car p) (nth 0 r)) (<= (car p) (nth 2 r))
+       (>= (cadr p) (nth 1 r)) (<= (cadr p) (nth 3 r)))
+)
+
+(defun AS:ml-cross2 (a b c)
+  (- (* (- (car b) (car a)) (- (cadr c) (cadr a)))
+     (* (- (cadr b) (cadr a)) (- (car c) (car a))))
+)
+
+(defun AS:ml-on-segment-p (a b p eps)
+  (and (<= (abs (AS:ml-cross2 a b p)) eps)
+       (>= (car p) (- (min (car a) (car b)) eps))
+       (<= (car p) (+ (max (car a) (car b)) eps))
+       (>= (cadr p) (- (min (cadr a) (cadr b)) eps))
+       (<= (cadr p) (+ (max (cadr a) (cadr b)) eps)))
+)
+
+(defun AS:ml-segments-hit-p (a b c d / o1 o2 o3 o4 eps)
+  ;; Interseccion real, incluyendo contactos y segmentos colineales solapados.
+  (setq o1 (AS:ml-cross2 a b c) o2 (AS:ml-cross2 a b d)
+        o3 (AS:ml-cross2 c d a) o4 (AS:ml-cross2 c d b)
+        eps 1e-8)
+  (or
+    (and (< (* o1 o2) 0.0) (< (* o3 o4) 0.0))
+    (AS:ml-on-segment-p a b c eps)
+    (AS:ml-on-segment-p a b d eps)
+    (AS:ml-on-segment-p c d a eps)
+    (AS:ml-on-segment-p c d b eps))
+)
+
+(defun AS:ml-poly-rect-hit-p (pts r / hit p q i n corners)
+  (setq hit nil n (length pts)
+        corners (list (list (nth 0 r) (nth 1 r))
+                      (list (nth 2 r) (nth 1 r))
+                      (list (nth 2 r) (nth 3 r))
+                      (list (nth 0 r) (nth 3 r))))
+  (foreach p corners
+    (if (and (not hit) (AS:pt-in-poly (car p) (cadr p) pts)) (setq hit T)))
+  (foreach p pts
+    (if (and (not hit) (AS:ml-point-in-rect-p p r)) (setq hit T)))
+  (if (and (not hit) (> n 1))
+    (progn
+      (setq i 0)
+      (while (and (< i n) (not hit))
+        (setq p (nth i pts) q (nth (if (= i (1- n)) 0 (1+ i)) pts))
+        (if (or (AS:ml-segments-hit-p p q (nth 0 corners) (nth 1 corners))
+                (AS:ml-segments-hit-p p q (nth 1 corners) (nth 2 corners))
+                (AS:ml-segments-hit-p p q (nth 2 corners) (nth 3 corners))
+                (AS:ml-segments-hit-p p q (nth 3 corners) (nth 0 corners)))
+          (setq hit T))
+        (setq i (1+ i)))))
+  hit
+)
+
+(defun AS:ml-text-anchor-from-lines (obj / indexes idx verts n px py count lastPt)
+  ;; El primer triplete de cada rama es la punta de flecha; el ultimo
+  ;; es el punto de conexion del texto. Se promedian ramas si las hubiera.
+  (setq indexes (AS:ml-line-indexes obj) px 0.0 py 0.0 count 0)
+  (foreach idx indexes
+    (setq verts (AS:ml-line-vertices obj idx)
+          n (if verts (length verts) 0))
+    (if (>= n 6)
+      (progn
+        (setq lastPt (list (nth (- n 3) verts)
+                           (nth (- n 2) verts)
+                           (nth (- n 1) verts)))
+        (setq px (+ px (car lastPt))
+              py (+ py (cadr lastPt))
+              count (1+ count))))
+  )
+  (if (> count 0) (list (/ px count) (/ py count) 0.0) nil)
+)
+
+(defun AS:ml-text-box (en obj content / loc indexes idx verts n prev lastPt dx dy
+                         bb wr hr width height lineCount pos rest maxLen ln
+                         x1 x2 y1 y2 pad estimateW estimateH)
+  ;; Estima solo la caja del MText, no la trayectoria completa de las flechas.
+  ;; Combina TextWidth/TextHeight de ActiveX con una estimacion por caracteres,
+  ;; tomando siempre la dimension mayor y agregando un margen de seguridad.
+  (setq loc (AS:ml-text-anchor-from-lines obj)
+        indexes (AS:ml-line-indexes obj)
+        wr (vl-catch-all-apply 'vlax-get-property (list obj 'TextWidth))
+        hr (vl-catch-all-apply 'vlax-get-property (list obj 'TextHeight))
+        width (if (and (not (vl-catch-all-error-p wr)) (numberp wr) (> wr 0.1)) wr nil)
+        height (if (and (not (vl-catch-all-error-p hr)) (numberp hr) (> hr 0.1)) hr nil)
+        lineCount 1 maxLen 0 rest (if (= (type content) 'STR) content "")
+        bb (AS:ml-bbox-ps en) pad 1.75)
+  (while (setq pos (vl-string-search "\\P" rest))
+    (setq ln (substr rest 1 pos)
+          maxLen (max maxLen (strlen ln))
+          rest (substr rest (+ pos 3))
+          lineCount (1+ lineCount)))
+  (setq maxLen (max maxLen (strlen rest)))
+  (if (and loc (null height)) (setq height 2.0))
+  (if (and loc height)
+    (progn
+      (setq estimateW (* height (max 6.0 (* 0.82 maxLen)))
+            estimateH (* height (max 1.0 (* 1.35 lineCount)))
+            width (if width (max width estimateW) estimateW)
+            height (if height (max estimateH (* height 1.35)) estimateH))))
+  (if (and loc width height (> width 0.1) (> height 0.1))
+    (progn
+      ;; La ultima rama determina el lado de anclaje de la caja del texto.
+      (setq dx 0.0 dy 0.0 lastPt nil)
+      (if indexes
+        (progn
+          (setq idx (car indexes)
+                verts (AS:ml-line-vertices obj idx)
+                n (if verts (length verts) 0))
+          (if (>= n 6)
+            (setq prev (list (nth (- n 6) verts) (nth (- n 5) verts))
+                  lastPt (list (nth (- n 3) verts) (nth (- n 2) verts))
+                  dx (- (car lastPt) (car prev))
+                  dy (- (cadr lastPt) (cadr prev)))))
+      )
+      ;; Para segmentos casi verticales se utiliza el centro real del MLeader
+      ;; como desempate; en los demas casos se sigue el sentido del dogleg.
+      (if (or (> dx 0.05)
+              (and (<= (abs dx) 0.05) bb
+                   (<= (car loc) (* 0.5 (+ (car (car bb)) (car (cadr bb)))))))
+        (setq x1 (- (car loc) pad) x2 (+ (car loc) width pad))
+        (setq x1 (- (car loc) width pad) x2 (+ (car loc) pad)))
+      (setq height (+ height (* 2.0 pad))
+            y1 (- (cadr loc) (* 0.5 height))
+            y2 (+ (cadr loc) (* 0.5 height)))
+      (list x1 y1 x2 y2))
+    nil)
+)
+(defun AS:ml-grid-label-boxes (layoutName / ss i en bb mn mx out pad)
+  ;; Caja de exclusion conservadora para TODAS las etiquetas E/N de GRILLA_COORD.
+  ;; Se amplia 2.0 mm alrededor de la extension real para impedir que el texto
+  ;; del MLeader quede visualmente pegado o por detras de una coordenada.
+  (setq out nil pad 2.0
+        ss (ssget "_X" (list '(0 . "TEXT,MTEXT,ATTRIB")
+                             (cons 8 *CAPA_GRILLA*) (cons 410 layoutName))))
+  (if ss
+    (progn
+      (setq i 0)
+      (while (< i (sslength ss))
+        (setq en (ssname ss i) bb (AS:ml-bbox-ps en))
+        (if (and bb (car bb) (cadr bb))
+          (progn
+            (setq mn (car bb) mx (cadr bb))
+            (setq out
+              (cons (list (- (car mn) pad) (- (cadr mn) pad)
+                          (+ (car mx) pad) (+ (cadr mx) pad)) out))))
+        (setq i (1+ i)))
+    )
+  )
+  out
+)
+(defun AS:ml-project-hatch-polys (layoutName vpMain hatchPolys / result pts p q one)
+  (setq result nil)
+  (foreach pts hatchPolys
+    (setq one nil)
+    (foreach p pts
+      (setq q (AS:ml-model-point-to-paper p vpMain layoutName))
+      (if q (setq one (append one (list q))))
+    )
+    (if (>= (length one) 3) (setq result (cons one result)))
+  )
+  result
+)
+
+(defun AS:ml-main-text-collision-p (box gridBoxes paperPolys / hit b p)
+  (setq hit nil)
+  (foreach b gridBoxes
+    (if (and (not hit) (AS:ml-rect-overlap-p box b)) (setq hit T)))
+  (foreach p paperPolys
+    (if (and (not hit) (AS:ml-poly-rect-hit-p p box)) (setq hit T)))
+  hit
+)
+
+(defun AS:ml-shift-y-keep-tips (obj en dy / indexes idx verts tips res ok moved pair rollback)
+  ;; Desplaza la caja/dogleg en Y, pero deja todas las puntas exactamente en XY.
+  (setq indexes (AS:ml-line-indexes obj) tips nil ok T moved nil)
+  (foreach idx indexes
+    (setq verts (AS:ml-line-vertices obj idx))
+    (if (and verts (>= (length verts) 6))
+      (setq tips (cons (list idx (list (nth 0 verts) (nth 1 verts) (nth 2 verts))) tips)))
+  )
+  (if (null tips) (setq ok nil))
+  (if ok
+    (progn
+      (setq res (vl-catch-all-apply 'vlax-invoke-method
+                   (list obj 'Move (vlax-3d-point '(0.0 0.0 0.0))
+                         (vlax-3d-point (list 0.0 dy 0.0)))))
+      (if (vl-catch-all-error-p res)
+        (setq ok nil)
+        (setq moved T))
+      (if (and ok moved)
+        (foreach pair tips
+          (if (not (AS:ml-set-line-tip obj (car pair) (cadr pair)))
+            (setq ok nil)))
+      )
+      (if (not ok)
+        (progn
+          ;; Vuelve a la posicion previa y reestablece de nuevo todas las puntas;
+          ;; esto tambien recupera las que se hubieran restaurado antes del fallo.
+          (if moved
+            (progn
+              (setq rollback
+                (vl-catch-all-apply 'vlax-invoke-method
+                  (list obj 'Move (vlax-3d-point (list 0.0 dy 0.0))
+                        (vlax-3d-point '(0.0 0.0 0.0)))))
+              (if (vl-catch-all-error-p rollback) (setq ok nil)))
+          )
+          (foreach pair tips
+            (if (not (AS:ml-set-line-tip obj (car pair) (cadr pair)))
+              (setq ok nil)))
+        )
+        (progn
+          (vl-catch-all-apply 'vlax-invoke-method (list obj 'Update))
+          (entupd en))
+      )
+    )
+  )
+  ok
+)
+
+(defun AS:ml-auto-place-main-text (layoutName vpMain hatchPolys obj en content /
+                                   baseBox gridBoxes paperPolys ed p10 w h vx1 vx2 vy1 vy2
+                                   step maxSteps k dy candidate found actualBox shifted)
+  ;; Evita colisiones reales de la caja de texto con etiquetas GRILLA_COORD y hatch.
+  ;; X y puntas de flecha permanecen fijos. Se verifica de nuevo despues de mover.
+  (setq baseBox (AS:ml-text-box en obj content)
+        gridBoxes (AS:ml-grid-label-boxes layoutName)
+        paperPolys (AS:ml-project-hatch-polys layoutName vpMain hatchPolys)
+        ed (entget vpMain) p10 (cdr (assoc 10 ed))
+        w (cdr (assoc 40 ed)) h (cdr (assoc 41 ed))
+        found nil step 1.0 maxSteps 150 shifted nil)
+  (if (and baseBox p10 w h (> w 0.0) (> h 0.0))
+    (progn
+      ;; Limites interiores correctos del viewport (margen de 2 mm por lado).
+      (setq vx1 (+ (- (car p10) (* 0.5 w)) 2.0)
+            vx2 (- (+ (car p10) (* 0.5 w)) 2.0)
+            vy1 (+ (- (cadr p10) (* 0.5 h)) 2.0)
+            vy2 (- (+ (cadr p10) (* 0.5 h)) 2.0))
+      (if (not (AS:ml-main-text-collision-p baseBox gridBoxes paperPolys))
+        (setq found 0.0)
+        (progn
+          (setq k 1)
+          (while (and (<= k maxSteps) (null found))
+            (foreach dy (list (* k step) (* -1.0 k step))
+              (if (null found)
+                (progn
+                  (setq candidate (list (nth 0 baseBox) (+ (nth 1 baseBox) dy)
+                                        (nth 2 baseBox) (+ (nth 3 baseBox) dy)))
+                  (if (and (>= (nth 0 candidate) vx1) (<= (nth 2 candidate) vx2)
+                           (>= (nth 1 candidate) vy1) (<= (nth 3 candidate) vy2)
+                           (not (AS:ml-main-text-collision-p candidate gridBoxes paperPolys)))
+                    (progn
+                      ;; No basta con la caja prevista: mover, recalcular y comprobar.
+                      (if (AS:ml-shift-y-keep-tips obj en dy)
+                        (progn
+                          (setq shifted T
+                                actualBox (AS:ml-text-box en obj content))
+                          (if (and actualBox
+                                   (not (AS:ml-main-text-collision-p actualBox gridBoxes paperPolys)))
+                            (setq found dy)
+                            (progn
+                              (AS:ml-shift-y-keep-tips obj en (- dy))
+                              (setq shifted nil)))))))))
+            )
+            (setq k (1+ k))))
+      )
+      (cond
+        ((and found (/= found 0.0))
+          (princ (strcat "\n[MLEADER AJUSTE Y] " layoutName
+                         ": texto desplazado " (rtos found 2 1)
+                         " mm; caja verificada, X y puntas conservados.")))
+        ((and found (= found 0.0))
+          (princ (strcat "\n[MLEADER OK] " layoutName
+                         ": caja libre de etiquetas GRILLA_COORD y hatch.")))
+        ((null found)
+          (princ (strcat "\n[AVISO MLEADER Y] No se encontro posicion libre verificada en Y dentro de vpMain para "
+                         layoutName ". Se conservaron X y las puntas.")))
+      )
+    )
+  )
+  found
+)
+(defun AS:ml-inside-paper-vp-p (en vpEnt margin / ed p10 w h vx1 vy1 vx2 vy2
+                                   bb mn mx cx cy indexes idx verts tip found)
+  ;; Prioriza la punta real de sus flechas: el texto puede quedar fuera del marco
+  ;; mientras la flecha apunta dentro del mapa pequeno.
+  (setq ed (entget vpEnt)
+        p10 (cdr (assoc 10 ed))
+        w (cdr (assoc 40 ed))
+        h (cdr (assoc 41 ed))
+        found nil)
+  (if (and p10 w h (> w 0.0) (> h 0.0))
+    (progn
+      (setq vx1 (- (car p10) (* 0.5 w))
+            vx2 (+ (car p10) (* 0.5 w))
+            vy1 (- (cadr p10) (* 0.5 h))
+            vy2 (+ (cadr p10) (* 0.5 h))
+            indexes (AS:ml-line-indexes (vlax-ename->vla-object en)))
+      (foreach idx indexes
+        (setq verts (AS:ml-line-vertices (vlax-ename->vla-object en) idx))
+        (if (and verts (>= (length verts) 3))
+          (progn
+            (setq tip (list (nth 0 verts) (nth 1 verts)))
+            (if (and (>= (car tip) (- vx1 margin))
+                     (<= (car tip) (+ vx2 margin))
+                     (>= (cadr tip) (- vy1 margin))
+                     (<= (cadr tip) (+ vy2 margin)))
+              (setq found T)
+            )
+          )
+        )
+      )
+      ;; Respaldo: si la rama todavia no tiene una punta legible, usa la caja
+      ;; de seleccion de la entidad y comprueba su centro dentro del viewport.
+      (if (not found)
+        (progn
+          (setq bb (AS:ml-bbox-ps en))
+          (if bb
+            (progn
+              (setq mn (car bb) mx (cadr bb)
+                    cx (* 0.5 (+ (car mn) (car mx)))
+                    cy (* 0.5 (+ (cadr mn) (cadr mx))))
+              (setq found
+                (and (>= cx (- vx1 margin)) (<= cx (+ vx2 margin))
+                     (>= cy (- vy1 margin)) (<= cy (+ vy2 margin))))
+            )
+          )
+        )
+      )
+    )
+  )
+  found
+)
+
+(defun AS:ml-model-area-count (/ ss i n en count)
+  ;; Diagnostico: si el rótulo secundario esta en Modelo, no se modifica a ciegas
+  ;; porque seria compartido por todos los layouts del mismo DWG.
+  (setq count 0
+        ss (ssget "_X" (list '(0 . "MULTILEADER") '(410 . "Model"))))
+  (if ss
+    (progn
+      (setq i 0 n (sslength ss))
+      (while (< i n)
+        (setq en (ssname ss i))
+        (if (AS:ml-entity-has-area-text-p en) (setq count (1+ count)))
+        (setq i (1+ i))
+      )
+    )
+  )
+  count
+)
+
+(defun AS:ml-find-paper-mleader-in-vp (layoutName vpEnt / ss i n en ed
+                                         candidates areaCandidates redAreaCandidates
+                                         redCandidates chosen margin)
+  ;; La anotacion secundaria se identifica por su caja dentro de vpUbic.
+  ;; Prioridad al texto AFECTADA; si no existe, acepta una unica roja en esa zona.
+  (setq ss (ssget "_X" (list '(0 . "MULTILEADER") (cons 410 layoutName)))
+        candidates nil areaCandidates nil redAreaCandidates nil redCandidates nil
+        margin 2.0)
+  (if ss
+    (progn
+      (setq i 0 n (sslength ss))
+      (while (< i n)
+        (setq en (ssname ss i) ed (entget en))
+        (if (AS:ml-inside-paper-vp-p en vpEnt margin)
+          (progn
+            (setq candidates (cons en candidates))
+            (if (AS:ml-red-p ed)
+              (setq redCandidates (cons en redCandidates)))
+            (if (AS:ml-entity-has-area-text-p en)
+              (progn
+                (setq areaCandidates (cons en areaCandidates))
+                (if (AS:ml-red-p ed)
+                  (setq redAreaCandidates (cons en redAreaCandidates)))
+              )
+            )
+          )
+        )
+        (setq i (1+ i))
+      )
+    )
+  )
+  (setq chosen
+    (cond
+      ((= (length redAreaCandidates) 1) (car redAreaCandidates))
+      ((= (length areaCandidates) 1) (car areaCandidates))
+      ((= (length redCandidates) 1) (car redCandidates))
+      ((= (length candidates) 1) (car candidates))
+      (T nil)
+    )
+  )
+  (list chosen (length candidates))
+)
+
+(defun AS:ml-paper-candidates-in-vp (layoutName vpEnt / ss i n en out)
+  (setq ss (ssget "_X" (list '(0 . "MULTILEADER") (cons 410 layoutName)))
+        out nil)
+  (if ss
+    (progn
+      (setq i 0 n (sslength ss))
+      (while (< i n)
+        (setq en (ssname ss i))
+        (if (AS:ml-inside-paper-vp-p en vpEnt 3.0)
+          (setq out (append out (list en))))
+        (setq i (1+ i))))
+  )
+  out
+)
+
+(defun AS:ml-distance-to-target (en target / obj indexes idx verts tip d best bb mn mx)
+  (setq obj (vl-catch-all-apply 'vlax-ename->vla-object (list en))
+        best 1e99)
+  (if (not (vl-catch-all-error-p obj))
+    (progn
+      (setq indexes (AS:ml-line-indexes obj))
+      (foreach idx indexes
+        (setq verts (AS:ml-line-vertices obj idx))
+        (if (and verts (>= (length verts) 3))
+          (progn
+            (setq d (distance (list (nth 0 verts) (nth 1 verts) 0.0)
+                              (list (car target) (cadr target) 0.0)))
+            (if (< d best) (setq best d))))
+      )
+      (vlax-release-object obj)))
+  (if (= best 1e99)
+    (progn
+      (setq bb (AS:ml-bbox-ps en))
+      (if bb
+        (progn (setq mn (car bb) mx (cadr bb)
+                     best (distance (list (* 0.5 (+ (car mn) (car mx)))
+                                          (* 0.5 (+ (cadr mn) (cadr mx))) 0.0)
+                                    (list (car target) (cadr target) 0.0)))
+        (setq best 1e99)))))
+  best
+)
+
+(defun AS:ml-closest-paper-candidate (candidates target / best bestD en d)
+  (setq best nil bestD 1e99)
+  (foreach en candidates
+    (setq d (AS:ml-distance-to-target en target))
+    (if (< d bestD) (setq best en bestD d)))
+  best
+)
+
+(defun AS:ml-delete-paper-candidates-except (candidates keep / en n)
+  (setq n 0)
+  (foreach en candidates
+    (if (and en (not (equal en keep)) (entget en))
+      (if (entdel en) (setq n (1+ n)))))
+  n
+)
+
+(defun AS:ml-create-paper-one (layoutName vpEnt target content / acad doc lo blk arr pts p10 w h cx cy
+                               left right bottom top tx ty endPt obj res lay oldTab en)
+  ;; Crea un MLeader nativo de Espacio Papel cuando la plantilla solo tenia uno en Modelo.
+  (vl-load-com)
+  (setq oldTab (getvar "CTAB")
+        p10 (cdr (assoc 10 (entget vpEnt)))
+        w (cdr (assoc 40 (entget vpEnt)))
+        h (cdr (assoc 41 (entget vpEnt)))
+        obj nil)
+  (if (and p10 w h (> w 10.0) (> h 10.0) target)
+    (progn
+      (setvar "CTAB" layoutName)
+      (command "_.PSPACE")
+      (setq cx (car p10) cy (cadr p10)
+            left (+ (- cx (* 0.5 w)) 2.5)
+            right (- (+ cx (* 0.5 w)) 2.5)
+            bottom (+ (- cy (* 0.5 h)) 2.5)
+            top (- (+ cy (* 0.5 h)) 2.5)
+            ;; Texto en el borde opuesto a la punta para que la flecha atraviese lo minimo.
+            tx (if (< (car target) cx) right left)
+            ty (if (< (cadr target) cy) top bottom)
+            endPt (list tx ty 0.0)
+            pts (vlax-make-safearray vlax-vbDouble '(0 . 5)))
+      (vlax-safearray-fill pts (list (car target) (cadr target) 0.0
+                                     (car endPt) (cadr endPt) 0.0))
+      (setq acad (vlax-get-acad-object)
+            doc (vla-get-ActiveDocument acad)
+            lo (vla-get-ActiveLayout doc)
+            blk (vla-get-Block lo)
+            res (vl-catch-all-apply 'vla-AddMLeader (list blk pts 0)))
+      (if (not (vl-catch-all-error-p res))
+        (progn
+          (setq obj res
+                lay (strcat "AUTO_SEC_" layoutName "_ML_" (if (vl-string-search "CODIGO" (strcase content)) "UBIC" "MAIN")))
+          (AS:ensure-layer-ex lay 1 nil 1)
+          (vl-catch-all-apply 'vlax-put-property (list obj 'Layer lay))
+          (vl-catch-all-apply 'vlax-put-property (list obj 'Color 1))
+          (vl-catch-all-apply 'vlax-put-property (list obj 'ContentType 2))
+          (vl-catch-all-apply 'vlax-put-property (list obj 'TextString content))
+          (vl-catch-all-apply 'vlax-put-property (list obj 'TextHeight 1.8))
+          (vl-catch-all-apply 'vlax-put-property (list obj 'ArrowheadSize 1.8))
+          (vl-catch-all-apply 'vlax-put-property (list obj 'LandingGap 0.8))
+          (vl-catch-all-apply 'vlax-put-property (list obj 'DoglegLength 2.5))
+          (vl-catch-all-apply 'vlax-invoke-method (list obj 'Update))
+          (setq en (vlax-vla-object->ename obj))
+          (entupd en)
+          (princ (strcat "\n[LEADER NUEVO] MLeader independiente creado en Papel: " layoutName "."))
+        )
+        (princ (strcat "\n[ERROR LEADER] AddMLeader fallo en " layoutName "."))
+      )
+    )
+  )
+  (if (AS:layout-exists-p oldTab) (setvar "CTAB" oldTab))
+  (if (and obj (not (vl-catch-all-error-p obj))) obj nil)
+)
+
+(defun AS:clear-paper-texts-in-vp (layoutName vpEnt /
+                                      p10 w h x1 x2 y1 y2 ss i n en bb cx cy lay deleted)
+  ;; Elimina TEXT/MTEXT superpuestos dentro del viewport pequeno en Espacio Papel.
+  ;; El nombre se vuelve a crear despues; no toca textos del Modelo ni otros layouts.
+  (setq deleted 0
+        p10 (cdr (assoc 10 (entget vpEnt)))
+        w (cdr (assoc 40 (entget vpEnt)))
+        h (cdr (assoc 41 (entget vpEnt))))
+  (if (and p10 w h (> w 0.0) (> h 0.0))
+    (progn
+      (setq x1 (- (car p10) (* 0.5 w)) x2 (+ (car p10) (* 0.5 w))
+            y1 (- (cadr p10) (* 0.5 h)) y2 (+ (cadr p10) (* 0.5 h))
+            ss (ssget "_X" (list '(0 . "TEXT,MTEXT") (cons 410 layoutName))))
+      (if ss
+        (progn
+          (setq i 0 n (sslength ss))
+          (while (< i n)
+            (setq en (ssname ss i) bb (AS:ent-bbox en))
+            (if bb
+              (progn
+                (setq cx (* 0.5 (+ (nth 0 bb) (nth 2 bb)))
+                      cy (* 0.5 (+ (nth 1 bb) (nth 3 bb))))
+                (if (and (>= cx x1) (<= cx x2) (>= cy y1) (<= cy y2))
+                  (if (entdel en) (setq deleted (1+ deleted)))))
+              (progn
+                (setq lay (cdr (assoc 8 (entget en))))
+                (if (and lay (wcmatch (strcase lay) "AUTO_SEC_*_NOMBRE"))
+                  (if (entdel en) (setq deleted (1+ deleted)))))
+            )
+            (setq i (1+ i))
+          )
+        )
+      )
+    )
+  )
+  (princ (strcat "\n[LIMPIEZA UBICACION] Textos/MText heredados eliminados: " (itoa deleted) "."))
+  deleted
+)
+
+(defun AS:finish-model-draworder (layoutName polyLay hatchLay vertLay / ss lay oldTab)
+  ;; Orden final tras crear predios, viviendas y polilineas GIS.
+  ;; El hatch gris se mantiene sobre el mapa de contexto; el contorno y vertices arriba.
+  (setq oldTab (getvar "CTAB"))
+  (setvar "CTAB" "Model")
+  (foreach lay (list *AS_LAST_AFECT3D_LAYER* *AS_LAST_COLIND_LAYER*
+                    *AS_LAST_VIV_HATCH_LAYER* *AS_LAST_VIV_BORDER_LAYER*)
+    (if (and lay (/= lay "")
+             (setq ss (ssget "_X" (list (cons 8 lay) '(410 . "Model")))))
+      (command "_.DRAWORDER" ss "" "_B")))
+  (if (and hatchLay (setq ss (ssget "_X" (list '(0 . "HATCH") (cons 8 hatchLay) '(410 . "Model")))))
+    (command "_.DRAWORDER" ss "" "_F"))
+  (if (and polyLay (setq ss (ssget "_X" (list (cons 8 polyLay) '(410 . "Model")))))
+    (command "_.DRAWORDER" ss "" "_F"))
+  (if (and *AS_LAST_OUTLINE_LAYER*
+           (setq ss (ssget "_X" (list (cons 8 *AS_LAST_OUTLINE_LAYER*) '(410 . "Model")))))
+    (command "_.DRAWORDER" ss "" "_F"))
+  ;; Orden del FULLPP base: distancias < halo blanco < numeros/circulos negros.
+  (foreach lay (list *AS_LAST_DIST_LAYER* *AS_LAST_HALO_LAYER* *AS_LAST_VERT_LAYER*)
+    (if (and lay (setq ss (ssget "_X" (list (cons 8 lay) '(410 . "Model")))))
+      (command "_.DRAWORDER" ss "" "_F")))
+  (if (AS:layout-exists-p oldTab) (setvar "CTAB" oldTab))
+  T
+)
+
+(defun AS:poly-interior-center (pts / c m sumx sumy n p bx by)
+  ;; Punto dentro del relleno. Nunca devuelve un vertice ni el centro del bbox
+  ;; cuando estos caen fuera de un poligono concavo.
+  (setq c (AS:polygon-area-centroid pts)
+        m (AS:poly-metrics pts)
+        sumx 0.0 sumy 0.0 n (length pts))
+  (foreach p pts (setq sumx (+ sumx (car p)) sumy (+ sumy (cadr p))))
+  (setq bx (if m (* 0.5 (+ (nth 0 m) (nth 2 m))) 0.0)
+        by (if m (* 0.5 (+ (nth 1 m) (nth 3 m))) 0.0))
+  (cond
+    ((and c (AS:pt-in-poly (car c) (cadr c) pts)) c)
+    ((and m (setq c (AS:interior-pt pts)) c (AS:pt-in-poly (car c) (cadr c) pts)) c)
+    ((and (> n 0)
+          (setq c (list (/ sumx n) (/ sumy n)))
+          (AS:pt-in-poly (car c) (cadr c) pts)) c)
+    (T nil)
+  )
+)
+
+(defun AS:make-layout-white-solid (layoutName lay bounds / x1 y1 x2 y2 pad solid)
+  ;; Mascara vectorial blanca en Espacio Papel; no depende de WIPEOUT.
+  (if (and layoutName lay bounds)
+    (progn
+      (setq pad 0.65
+            x1 (- (nth 0 bounds) pad)
+            y1 (- (nth 1 bounds) pad)
+            x2 (+ (nth 2 bounds) pad)
+            y2 (+ (nth 3 bounds) pad))
+      (setq solid
+        (entmakex
+          (list '(0 . "SOLID") '(100 . "AcDbEntity") '(67 . 1)
+                (cons 410 layoutName) (cons 8 lay)
+                '(62 . 7) '(420 . 16777215) '(370 . 0)
+                '(100 . "AcDbTrace")
+                (cons 10 (list x1 y1 0.0))
+                (cons 11 (list x2 y1 0.0))
+                (cons 12 (list x1 y2 0.0))
+                (cons 13 (list x2 y2 0.0)))))
+      (if solid
+        (progn (entupd solid) (command "_.DRAWORDER" solid "" "_F")))
+      solid
+    )
+    nil
+  )
+)
+
+(defun AS:draw-ubic-scale-label (layoutName vpUbic / oldTab ed p w h cx cy txt ht padX padY tw x y lay ss i en eed ept raw vx1 vx2 vy1 vy2)
+  ;; Etiqueta fija del viewport de localizacion, dibujada en Papel dentro
+  ;; de su esquina inferior derecha y posteriormente protegida con mascara blanca.
+  (if (and layoutName vpUbic (entget vpUbic))
+    (progn
+      (setq oldTab (getvar "CTAB")
+            ed (entget vpUbic)
+            p (cdr (assoc 10 ed))
+            w (cdr (assoc 40 ed))
+            h (cdr (assoc 41 ed))
+            txt (strcat "ESCALA: 1/" (AS:fmt-scale *ESCALA_UBIC*))
+            ht 1.50 padX 1.00 padY 3.50
+            tw (* ht 0.88 (strlen txt))
+            lay (strcat "AUTO_SEC_" layoutName "_ESC_UBIC"))
+      (if (and p w h (> w (+ tw (* 2.0 padX))) (> h (+ ht (* 2.0 padY))))
+        (progn
+          (setvar "CTAB" layoutName)
+          (command "_.PSPACE")
+          (AS:ensure-layer-ex lay 7 nil 1)
+          ;; Al clonar el layout base pueden heredarse etiquetas de 1/25,000
+          ;; con el nombre del layer original; se borran por texto y ubicacion.
+          (setq vx1 (- (car p) (* 0.5 w)) vx2 (+ (car p) (* 0.5 w))
+                vy1 (- (cadr p) (* 0.5 h)) vy2 (+ (cadr p) (* 0.5 h))
+                ss (ssget "_X" (list '(0 . "TEXT,MTEXT") (cons 410 layoutName))))
+          (if ss
+            (progn
+              (setq i 0)
+              (while (< i (sslength ss))
+                (setq en (ssname ss i) eed (entget en)
+                      raw (strcase (AS:text-full eed))
+                      ept (cdr (assoc 10 eed)))
+                (if (and ept (AS:str-pos "1/25,000" raw)
+                         (>= (car ept) vx1) (<= (car ept) vx2)
+                         (>= (cadr ept) vy1) (<= (cadr ept) vy2))
+                  (entdel en))
+                (setq i (1+ i)))))
+          (AS:clear-layer-on-layout lay layoutName)
+          (setq cx (car p) cy (cadr p)
+                x (- (+ cx (* 0.5 w)) padX tw)
+                y (+ (- cy (* 0.5 h)) padY))
+          (setq en
+            (entmakex
+              (list '(0 . "TEXT") '(100 . "AcDbEntity") '(67 . 1)
+                    (cons 410 layoutName) (cons 8 lay)
+                    '(62 . 7) '(370 . 18)
+                    '(100 . "AcDbText")
+                    (cons 10 (list x y 0.0))
+                    (cons 40 ht) (cons 1 txt) '(50 . 0.0)
+                    '(7 . "STANDARD") '(72 . 0) '(73 . 0))))
+          (if en (entupd en))
+          (if (AS:layout-exists-p oldTab) (setvar "CTAB" oldTab))
+          en
+        )
+        (progn
+          (if (AS:layout-exists-p oldTab) (setvar "CTAB" oldTab))
+          nil
+        )
+      )
+    )
+    nil
+  )
+)
+
+(defun AS:mask-layout-scale-texts (layoutName / oldTab ss i n en ed full lay bb mn mx maskLay bounds created failed ht txtWidth)
+  ;; Rehace mascaras de los textos de escala para que la grilla no los atraviese.
+  ;; Limpia residuos clonados desde el layout base y vuelve a crear una mascara por texto.
+  (setq oldTab (getvar "CTAB")
+        maskLay (strcat "AUTO_SEC_" layoutName "_ESC_MASK")
+        created 0 failed 0)
+  (setvar "CTAB" layoutName)
+  (command "_.PSPACE")
+  (setq ss (ssget "_X" (list '(0 . "SOLID") (cons 410 layoutName))))
+  (if ss
+    (progn
+      (setq i 0 n (sslength ss))
+      (while (< i n)
+        (setq en (ssname ss i) ed (entget en) lay (cdr (assoc 8 ed)))
+        (if (and lay (wcmatch (strcase lay) "AUTO_SEC_*_ESC_MASK")) (entdel en))
+        (setq i (1+ i)))))
+  (AS:ensure-layer-ex maskLay 7 nil 1)
+  (setq ss (ssget "_X" (list '(0 . "TEXT,MTEXT") (cons 410 layoutName))))
+  (if ss
+    (progn
+      (setq i 0 n (sslength ss))
+      (while (< i n)
+        (setq en (ssname ss i) ed (entget en)
+              full (strcase (AS:text-full ed)))
+        (if (AS:str-pos "ESCALA" full)
+          (progn
+            (setq bb (AS:ml-bbox-ps en))
+            (if (and bb (car bb) (cadr bb))
+              (progn
+                (setq mn (car bb) mx (cadr bb)
+                      bounds (list (car mn) (cadr mn) (car mx) (cadr mx)))
+              )
+              ;; Fallback para textos donde el driver COM no devuelve extents.
+              (progn
+                (setq mn (cdr (assoc 10 ed))
+                      ht (if (assoc 40 ed) (cdr (assoc 40 ed)) 1.5)
+                      txtWidth (* ht 0.88 (strlen (AS:text-full ed)))
+                      bounds (if mn
+                               (list (car mn) (- (cadr mn) (* 0.25 ht))
+                                     (+ (car mn) txtWidth) (+ (cadr mn) ht))
+                               nil)))
+            )
+            (if (and bounds (AS:make-layout-white-solid layoutName maskLay bounds))
+              (progn
+                (setq created (1+ created))
+                (command "_.DRAWORDER" en "" "_F"))
+              (setq failed (1+ failed)))
+          )
+        )
+        (setq i (1+ i))
+      )
+    )
+  )
+  (if (AS:layout-exists-p oldTab) (setvar "CTAB" oldTab))
+  (if (> failed 0)
+    (princ (strcat "\n[ESCALA FONDO] " layoutName ": mascaras creadas=" (itoa created)
+                   ", sin bbox=" (itoa failed) "."))
+    (princ (strcat "\n[ESCALA FONDO] " layoutName ": " (itoa created) " texto(s) protegidos con fondo blanco.")))
+  created
+)
+
+(defun AS:vp-set-color-current (vpEnt color layers / ed vpId status locked layStr lay oldLay res)
+  ;; Sobrescribe color de capas solo en el viewport indicado (no altera Modelo).
+  (command "_.PSPACE")
+  (setq oldLay (getvar "CLAYER")
+        vpId (AS:ensure-vp-on vpEnt)
+        ed (entget vpEnt)
+        status (if (assoc 90 ed) (cdr (assoc 90 ed)) 0)
+        locked (/= 0 (logand status 16384))
+        layStr "")
+  (foreach lay layers
+    (if (and lay (/= lay "") (tblsearch "LAYER" lay))
+      (setq layStr (if (= layStr "") lay (strcat layStr "," lay)))))
+  (if (and vpId (> vpId 1) (/= layStr ""))
+    (progn
+      (if locked (command "_.-VPORTS" "_L" "_OFF" vpEnt ""))
+      (command "_.MSPACE")
+      (setvar "CVPORT" vpId)
+      (setq res
+        (vl-catch-all-apply
+          '(lambda ()
+             (command "_.VPLAYER" "_Color" (itoa color) layStr "_Current" "")
+             T)))
+      (command "_.PSPACE")
+      (if (and oldLay (tblsearch "LAYER" oldLay)) (setvar "CLAYER" oldLay))
+      (if locked (command "_.-VPORTS" "_L" "_ON" vpEnt ""))
+      (and res (not (vl-catch-all-error-p res)))
+    )
+    nil
+  )
+)
+
+(defun AS:vp-set-lweight-current (vpEnt lineweight layers / ed vpId status locked layStr lay oldLay res)
+  ;; Sobrescribe lineweight solo en el viewport indicado.
+  (command "_.PSPACE")
+  (setq oldLay (getvar "CLAYER")
+        vpId (AS:ensure-vp-on vpEnt)
+        ed (entget vpEnt)
+        status (if (assoc 90 ed) (cdr (assoc 90 ed)) 0)
+        locked (/= 0 (logand status 16384))
+        layStr "")
+  (foreach lay layers
+    (if (and lay (/= lay "") (tblsearch "LAYER" lay))
+      (setq layStr (if (= layStr "") lay (strcat layStr "," lay))))
+  )
+  (if (and vpId (> vpId 1) (/= layStr ""))
+    (progn
+      (if locked (command "_.-VPORTS" "_L" "_OFF" vpEnt ""))
+      (command "_.MSPACE")
+      (setvar "CVPORT" vpId)
+      (setq res
+        (vl-catch-all-apply
+          '(lambda ()
+             (command "_.VPLAYER" "_LWeight" (rtos lineweight 2 2) layStr "_Current" "")
+             T)))
+      (command "_.PSPACE")
+      (if (and oldLay (tblsearch "LAYER" oldLay)) (setvar "CLAYER" oldLay))
+      (if locked (command "_.-VPORTS" "_L" "_ON" vpEnt ""))
+      (and res (not (vl-catch-all-error-p res)))
+    )
+    nil
+  )
+)
+
+(defun AS:apply-ubic-color-overrides (vpUbic / blackLayers okGray okBlue okWeight)
+  ;; Cartografia del localizador en gris fino; DV_GIS conserva azul y grosor propio.
+  ;; Todos los cambios son overrides del viewport, no alteran las capas globales.
+  (setq blackLayers (AS:without-layer *CAPAS_UBIC_VISIBLES* "DV_GIS")
+        okGray (AS:vp-set-color-current vpUbic 8 blackLayers)
+        okBlue (AS:vp-set-color-current vpUbic 5 '("DV_GIS"))
+        okWeight (AS:vp-set-lweight-current vpUbic 0.13 blackLayers))
+  (if (and okGray okBlue okWeight)
+    (princ "\n[LOCALIZACION COLOR] Cartografia gris ACI 8 a 0.13 mm; DV_GIS azul sin cambio.")
+    (princ "\n[AVISO LOCALIZACION COLOR] No se confirmaron todos los overrides de color/grosor del viewport."))
+  (and okGray okBlue okWeight)
+)
+
+(defun AS:update-sector-ubic-mleader (layoutName vpUbic hatchPolys sectorName sectorCode /
+                                      targets pts c paperPts target candidates chosen obj res
+                                      total textOK newObj content en objEn showCode)
+  ;; El codigo visible es el codigo base del sector, nunca el sufijo interno del layout.
+  (setq showCode (if (and (= (type sectorCode) 'STR) (/= (AS:trim sectorCode) "")) sectorCode layoutName)
+        targets nil paperPts nil total 0 textOK nil obj nil newObj nil objEn nil
+        content (strcat "CODIGO: " showCode))
+  (foreach pts hatchPolys
+    (setq c (AS:poly-interior-center pts))
+    (if (and c (AS:pt-in-poly (car c) (cadr c) pts))
+      (setq targets (append targets (list c))))
+  )
+  (cond
+    ((or (null vpUbic) (null targets))
+      (if (null targets) (princ "\n[AVISO FLECHA UBIC] No hay punto interior valido para apuntar.")))
+    ((> (length targets) 1)
+      (princ "\n[AVISO FLECHA UBIC] Se recibieron varias geometrias; el ajuste se difiere hasta separar las laminas."))
+    (T
+      (setq target (AS:ml-model-point-to-paper (car targets) vpUbic layoutName))
+      (if (AS:ml-paper-points-valid-p (list target))
+        (progn
+          (setq paperPts (list target)
+                candidates (AS:ml-paper-candidates-in-vp layoutName vpUbic)
+                chosen (AS:ml-closest-paper-candidate candidates target))
+          ;; Eliminar ramificaciones/entidades sobrantes de la ventana pequena.
+          (if chosen (AS:ml-delete-paper-candidates-except candidates chosen)
+            (foreach en candidates (if (entget en) (entdel en))))
+          (if chosen
+            (progn
+              (setq obj (vl-catch-all-apply 'vlax-ename->vla-object (list chosen)))
+              (if (not (vl-catch-all-error-p obj))
+                (progn
+                  (setq res (vl-catch-all-apply 'AS:ml-fit-lines-to-targets (list obj paperPts)))
+                  (if (and (not (vl-catch-all-error-p res)) res
+                           (AS:ml-set-ubic-text obj chosen showCode sectorName))
+                    (setq objEn chosen textOK T)
+                    (progn
+                      (if (entget chosen) (entdel chosen))
+                      (setq obj nil))))
+                (setq obj nil)))
+          )
+          ;; Si no existe un MLeader utilizable (p.ej. estaba solo en Modelo), crear uno
+          ;; independiente en Papel para esta lamina. Asi no hereda las otras tres flechas.
+          (if (not textOK)
+            (progn
+              (setq newObj (AS:ml-create-paper-one layoutName vpUbic target content))
+              (if (and newObj (not (vl-catch-all-error-p newObj)))
+                (progn
+                  (setq obj newObj
+                        objEn (vl-catch-all-apply 'vlax-vla-object->ename (list newObj)))
+                  (if (and (not (vl-catch-all-error-p objEn)) objEn
+                           (AS:ml-set-text-value obj objEn content))
+                    (setq textOK T)
+                    (progn
+                      (if (and objEn (not (vl-catch-all-error-p objEn)) (entget objEn)) (entdel objEn))
+                      (setq obj nil objEn nil))))))
+          )
+          (if (and textOK obj objEn (entget objEn))
+            (progn
+              (setq total 1)
+              (AS:clear-sector-name-labels layoutName)
+              (AS:clear-paper-texts-in-vp layoutName vpUbic)
+              (if (AS:draw-sector-name-label layoutName objEn sectorName)
+                (princ (strcat "\n[FLECHA UBIC OK] " layoutName
+                               ": una sola punta a su interseccion; CODIGO en leader y nombre limpio."))
+                (princ (strcat "\n[AVISO UBIC] Leader correcto, pero no se pudo dibujar el nombre en " layoutName ".")))
+            )
+            (princ (strcat "\n[ERROR UBIC] No se pudo crear/verificar el leader de " layoutName "."))
+          )
+        )
+        (princ (strcat "\n[ERROR UBIC] No se pudo transformar el centro al viewport en " layoutName "."))
+      )
+    )
+  )
+  ;; La etiqueta de escala fija pertenece al viewport de localizacion; se crea
+  ;; incluso si no se pudo reutilizar la Multileader del plano base.
+  (AS:draw-ubic-scale-label layoutName vpUbic)
+  total
+)
+
+(defun AS:update-sector-red-mleader (layoutName vpMain hatchPolys sectorCode /
+                                     targets pts c target paperPts candidates chosen obj res
+                                     total textOK newObj content en objEn showCode)
+  ;; Se ejecuta tambien en la primera hoja; el sufijo del layout no forma parte del codigo.
+  (setq showCode (if (and (= (type sectorCode) 'STR) (/= (AS:trim sectorCode) "")) sectorCode layoutName)
+        targets nil paperPts nil total 0 textOK nil obj nil newObj nil objEn nil
+        content (strcat "AREA AFECTADA:\\P" showCode))
+  (foreach pts hatchPolys
+    (setq c (AS:poly-interior-center pts))
+    (if (and c (AS:pt-in-poly (car c) (cadr c) pts))
+      (setq targets (append targets (list c))))
+  )
+  (cond
+    ((null vpMain) (princ (strcat "\n[ERROR FLECHA] No existe viewport principal en " layoutName ".")))
+    ((null targets) (princ (strcat "\n[AVISO FLECHA] Sin punto interior valido para " layoutName ".")))
+    ((> (length targets) 1)
+      (princ (strcat "\n[AVISO FLECHA] Se difiere el ajuste de varias piezas en " layoutName ".")))
+    (T
+      (setq target (AS:ml-model-point-to-paper (car targets) vpMain layoutName))
+      (if (AS:ml-paper-points-valid-p (list target))
+        (progn
+          (setq paperPts (list target)
+                candidates (AS:ml-paper-candidates-in-vp layoutName vpMain)
+                chosen (AS:ml-closest-paper-candidate candidates target))
+          (if chosen (AS:ml-delete-paper-candidates-except candidates chosen)
+            (foreach en candidates (if (entget en) (entdel en))))
+          (if chosen
+            (progn
+              (setq obj (vl-catch-all-apply 'vlax-ename->vla-object (list chosen)))
+              (if (not (vl-catch-all-error-p obj))
+                (progn
+                  (setq res (vl-catch-all-apply 'AS:ml-fit-lines-to-targets (list obj paperPts)))
+                  (if (and (not (vl-catch-all-error-p res)) res
+                           (AS:ml-set-sector-text obj chosen showCode))
+                    (setq objEn chosen textOK T)
+                    (progn
+                      (if (entget chosen) (entdel chosen))
+                      (setq obj nil))))
+                (setq obj nil)))
+          )
+          (if (not textOK)
+            (progn
+              (setq newObj (AS:ml-create-paper-one layoutName vpMain target content))
+              (if (and newObj (not (vl-catch-all-error-p newObj)))
+                (progn
+                  (setq obj newObj
+                        objEn (vl-catch-all-apply 'vlax-vla-object->ename (list newObj)))
+                  (if (and (not (vl-catch-all-error-p objEn)) objEn
+                           (AS:ml-set-text-value obj objEn content))
+                    (setq textOK T)
+                    (progn
+                      (if (and objEn (not (vl-catch-all-error-p objEn)) (entget objEn)) (entdel objEn))
+                      (setq obj nil objEn nil))))))
+          )
+          (if (and textOK obj objEn (entget objEn))
+            (progn
+              (AS:ml-auto-place-main-text layoutName vpMain hatchPolys obj objEn content)
+              (setq total 1)
+              (princ (strcat "\n[FLECHA PRINCIPAL OK] " layoutName
+                             ": codigo base sin sufijo; texto anti-solapamiento en eje Y."))
+            )
+            (princ (strcat "\n[ERROR FLECHA] No se pudo crear/verificar el leader principal en " layoutName "."))
+          )
+        )
+        (princ (strcat "\n[ERROR FLECHA] No se pudo transformar el centro al viewport en " layoutName "."))
+      )
+    )
+  )
+  total
+)
+
+(defun AS:poly-closed-p (en / ed typ flags)
+  (setq ed (entget en)
+        typ (cdr (assoc 0 ed))
+        flags (if (assoc 70 ed) (cdr (assoc 70 ed)) 0))
+  (and (member typ '("LWPOLYLINE" "POLYLINE")) (/= 0 (logand flags 1)))
+)
+
+(defun AS:bbox-intersects-p (a b)
+  (and a b
+       (< (nth 0 a) (nth 2 b)) (> (nth 2 a) (nth 0 b))
+       (< (nth 1 a) (nth 3 b)) (> (nth 3 a) (nth 1 b)))
+)
+
+(defun AS:make-vivienda-hatch (boundaryObj hatchLayer / acad doc ms hatch arr res)
+  (vl-load-com)
+  (setq acad (vlax-get-acad-object)
+        doc (vla-get-ActiveDocument acad)
+        ms (vla-get-ModelSpace doc)
+        hatch nil)
+  (setq res (vl-catch-all-apply 'vla-AddHatch
+              (list ms 0 "ANSI31" :vlax-true)))
+  (if (not (vl-catch-all-error-p res))
+    (progn
+      (setq hatch res)
+      (vl-catch-all-apply 'vlax-put-property (list hatch 'Layer hatchLayer))
+      (vl-catch-all-apply 'vlax-put-property (list hatch 'Color 8))
+      (vl-catch-all-apply 'vlax-put-property (list hatch 'PatternScale *VIVIENDAS_HATCH_SCALE*))
+      (vl-catch-all-apply 'vlax-put-property (list hatch 'PatternAngle (* pi (/ *VIVIENDAS_HATCH_ANG* 180.0))))
+      (setq arr (vlax-make-safearray vlax-vbObject '(0 . 0)))
+      (vlax-safearray-put-element arr 0 boundaryObj)
+      (setq res (vl-catch-all-apply 'vla-AppendOuterLoop (list hatch arr)))
+      (if (not (vl-catch-all-error-p res))
+        (progn
+          (setq res (vl-catch-all-apply 'vla-Evaluate (list hatch)))
+          (if (vl-catch-all-error-p res)
+            (progn (vl-catch-all-apply 'vla-Delete (list hatch)) nil)
+            hatch
+          )
+        )
+        (progn (vl-catch-all-apply 'vla-Delete (list hatch)) nil)
+      )
+    )
+    nil
+  )
+)
+
+(defun AS:finalize-sheet-viewports (layoutName polyLay hatchLay vertLay /
+                                   vps vpMain vpUbic oldTab code suffix vLay dLay haloLay kmLay keep ss lay)
+  (setq oldTab (getvar "CTAB")
+        code (substr polyLay 10 (- (strlen polyLay) 14))
+        suffix (if (= (strcase layoutName) (strcase code)) "01"
+                 (substr layoutName (max 1 (- (strlen layoutName) 1)) 2))
+        vLay (strcat "AUTO_SEC_" code "_VTX_" suffix)
+        dLay (strcat "AUTO_SEC_" code "_DST_" suffix)
+        haloLay (strcat "AUTO_SEC_" code "_VTX_HALO_" suffix)
+        kmLay (strcat "AUTO_SEC_" code "_KM20_" suffix))
+  (setvar "CTAB" layoutName)
+  (command "_.PSPACE")
+  (setq vps (AS:find-vps layoutName)
+        vpMain (nth 0 vps)
+        vpUbic (nth 1 vps))
+  (if vpMain
+    (progn
+      (setq keep (AS:build-keep-layers-map polyLay hatchLay vertLay)
+            keep (AS:without-layer keep *AS_LAST_VERT_LAYER*)
+            keep (AS:without-layer keep *AS_LAST_HALO_LAYER*)
+            keep (AS:without-layer keep *AS_LAST_DIST_LAYER*)
+            keep (AS:without-layer keep *AS_LAST_KM_LAYER*)
+            keep (append keep (list haloLay vLay dLay kmLay)))
+      (AS:set-vp-only-layers vpMain keep)))
+  ;; Localizacion aislada: cartografia negra, salvo la 3D polilinea azul DV_GIS.
+  ;; El Multileader es una entidad de Papel y conserva su color rojo original.
+  (if vpUbic
+    (progn
+      (AS:set-vp-only-layers vpUbic (AS:build-keep-layers-ubic))
+      (AS:apply-ubic-color-overrides vpUbic)
+      (AS:draw-ubic-scale-label layoutName vpUbic)))
+  (AS:mask-layout-scale-texts layoutName)
+  (AS:finish-model-draworder layoutName polyLay hatchLay vertLay)
+  ;; Orden de anotaciones en Modelo: distancias < halo blanco < vertices negros.
+  ;; La grilla esta en Espacio Papel y se traza despues del viewport, por lo que
+  ;; permanece por encima de todos estos numeros sin ocultar el halo local.
+  (setvar "CTAB" "Model")
+  (foreach lay (list dLay haloLay vLay)
+    (if (setq ss (ssget "_X" (list (cons 8 lay) '(410 . "Model"))))
+      (command "_.DRAWORDER" ss "" "_F")))
+  (if (setq ss (ssget "_X" (list '(0 . "TEXT,MTEXT") (cons 8 vLay) '(410 . "Model"))))
+    (command "_.DRAWORDER" ss "" "_F"))
+  (setvar "CTAB" layoutName)
+  (command "_.PSPACE")
+  (command "_.REGEN")
+  (if (AS:layout-exists-p oldTab) (setvar "CTAB" oldTab))
+  T
+)
+
+(defun AS:force-sheet-annotation-order (code layoutName polyLay hatchLay /
+                                         oldTab suffix vLay dLay haloLay outlineLay gridLay kmLay ejeLay ss)
+  ;; Orden final requerido:
+  ;; HATCH gris < L53 roja < grilla < KM20 (texto + marca) < contornos/anotaciones.
+  ;; Asi L53 nunca queda tapada por el relleno, pero no tapa la grilla ni el kilometraje.
+  (setq oldTab (getvar "CTAB")
+        suffix (if (= (strcase layoutName) (strcase code)) "01"
+                 (substr layoutName (max 1 (- (strlen layoutName) 1)) 2))
+        vLay (strcat "AUTO_SEC_" code "_VTX_" suffix)
+        dLay (strcat "AUTO_SEC_" code "_DST_" suffix)
+        haloLay (strcat "AUTO_SEC_" code "_VTX_HALO_" suffix)
+        kmLay (strcat "AUTO_SEC_" code "_KM20_" suffix)
+        gridLay (strcat "AUTO_SEC_" code "_GRILLA")
+        ejeLay (if (and *CAPA_EJE_VIA* (/= *CAPA_EJE_VIA* "")) *CAPA_EJE_VIA* "L53")
+        outlineLay (strcat "AUTO_SEC_" code "_CONTORNO_NEGRO"))
+  (setvar "CTAB" "Model")
+  ;; 1. Base cartografica con hatch gris por encima del mapa de contexto.
+  (if (setq ss (ssget "_X" (list '(0 . "HATCH") (cons 8 hatchLay) '(410 . "Model"))))
+    (command "_.DRAWORDER" ss "" "_F"))
+  ;; 2. La linea vial roja L53 debe quedar por encima del hatch gris.
+  (if (setq ss (ssget "_X" (list (cons 8 ejeLay) '(410 . "Model"))))
+    (command "_.DRAWORDER" ss "" "_F"))
+  ;; 3. La grilla se sube despues de L53 para que siempre quede delante de la linea.
+  (if (setq ss (ssget "_X" (list (cons 8 gridLay) '(410 . "Model"))))
+    (command "_.DRAWORDER" ss "" "_F"))
+  ;; 4. Progresivas KM20 y su marca exacta por encima de grilla y L53.
+  (if (setq ss (ssget "_X" (list (cons 8 kmLay) '(410 . "Model"))))
+    (command "_.DRAWORDER" ss "" "_F"))
+  ;; 5. Borde del sector y contorno negro; despues distancias y vertices.
+  (if (setq ss (ssget "_X" (list (cons 8 polyLay) '(410 . "Model"))))
+    (command "_.DRAWORDER" ss "" "_F"))
+  (if (setq ss (ssget "_X" (list (cons 8 outlineLay) '(410 . "Model"))))
+    (command "_.DRAWORDER" ss "" "_F"))
+  (if (setq ss (ssget "_X" (list (cons 8 dLay) '(410 . "Model"))))
+    (command "_.DRAWORDER" ss "" "_F"))
+  ;; Halo blanco por debajo de los numeros negros; ambos quedan sobre el mapa.
+  (if (setq ss (ssget "_X" (list (cons 8 haloLay) '(410 . "Model"))))
+    (command "_.DRAWORDER" ss "" "_F"))
+  (if (setq ss (ssget "_X" (list '(0 . "CIRCLE") (cons 8 vLay) '(410 . "Model"))))
+    (command "_.DRAWORDER" ss "" "_F"))
+  (if (setq ss (ssget "_X" (list '(0 . "TEXT,MTEXT") (cons 8 vLay) '(410 . "Model"))))
+    (command "_.DRAWORDER" ss "" "_F"))
+  (command "_.REGENALL")
+  (if (AS:layout-exists-p oldTab) (setvar "CTAB" oldTab))
+  (princ (strcat "\n[ORDEN ANOTACIONES] " layoutName
+                 ": Modelo HATCH < L53 < KM20 < contornos < distancias < halo blanco < vertices; GRILLA_COORD de Papel encima del viewport."))
+  T
+)
+
+(defun AS:draw-vivienda-overlays (code regionBox / ss i n en bb src copyObj borderLay hatchLay created copied failed oldTab)
+  ;; Copia solo polilineas cerradas de Viviendas que intersectan la extension del conjunto de laminas.
+  ;; Se conserva intacta la capa GIS de origen.
+  (vl-load-com)
+  (setq oldTab (getvar "CTAB"))
+  (setvar "CTAB" "Model")
+  (setq created 0 copied 0 failed 0
+        borderLay (strcat "AUTO_SEC_" code "_VIV_BORDE")
+        hatchLay (strcat "AUTO_SEC_" code "_VIV_HATCH"))
+  (setq *AS_LAST_VIV_BORDER_LAYER* borderLay
+        *AS_LAST_VIV_HATCH_LAYER* hatchLay)
+  (if (and *VIVIENDAS_HATCH* (tblsearch "LAYER" *CAPA_VIVIENDAS*))
+    (progn
+      (AS:ensure-layer-ex borderLay 3 nil 1)
+      (AS:ensure-layer-ex hatchLay 8 nil 1)
+      (AS:clear-layer borderLay)
+      (AS:clear-layer hatchLay)
+      (setq ss (ssget "_X" (list '(0 . "LWPOLYLINE,POLYLINE")
+                                  (cons 8 *CAPA_VIVIENDAS*) '(410 . "Model"))))
+      (if ss
+        (progn
+          (setq i 0 n (sslength ss))
+          (while (< i n)
+            (setq en (ssname ss i) bb (AS:ent-bbox en))
+            (if (and (AS:poly-closed-p en) (AS:bbox-intersects-p bb regionBox))
+              (progn
+                (setq src (vlax-ename->vla-object en)
+                      copyObj (vl-catch-all-apply 'vla-Copy (list src)))
+                (if (not (vl-catch-all-error-p copyObj))
+                  (progn
+                    (vl-catch-all-apply 'vlax-put-property (list copyObj 'Layer borderLay))
+                    (vl-catch-all-apply 'vlax-put-property (list copyObj 'Color 3))
+                    (vl-catch-all-apply 'vlax-put-property (list copyObj 'Lineweight *VIVIENDAS_BORDE_LW*))
+                    (if (AS:make-vivienda-hatch copyObj hatchLay)
+                      (progn
+                        (vl-catch-all-apply 'command
+                          (list "_.DRAWORDER" (vlax-vla-object->ename copyObj) "" "_F"))
+                        (setq created (1+ created) copied (1+ copied))
+                      )
+                      (progn
+                        (setq failed (1+ failed))
+                        (princ "\n[AVISO VIVIENDA] No se pudo crear ANSI31 en una polilinea cerrada.")
+                      )
+                    )
+                  )
+                  (setq failed (1+ failed))
+                )
+              )
+            )
+            (setq i (1+ i))
+          )
+        )
+      )
+      (if (> created 0)
+        (princ (strcat "\n[VIVIENDA] " (itoa created)
+                       " poligono(s) cerrados con hatch ANSI31 y borde 0.25 mm."))
+        (princ "\n[VIVIENDA] No se detectaron polilineas cerradas dentro del area de las laminas.")
+      )
+    )
+    (if (not (tblsearch "LAYER" *CAPA_VIVIENDAS*))
+      (princ (strcat "\n[AVISO VIVIENDA] No existe la capa " *CAPA_VIVIENDAS* "."))
+    )
+  )
+  (if (AS:layout-exists-p oldTab) (setvar "CTAB" oldTab))
+  (list created failed borderLay hatchLay)
+)
+
+(defun AS:draw-colindantes (code regionBox / ss i n lay en bb pts seed seeds copyObj copied skipped failed borderLay affectedP oldTab)
+  ;; Copia predios completos visibles en el marco; excluye el predio que contiene
+  ;; una semilla del area afectada. La fuente GIS no se modifica.
+  (vl-load-com)
+  (setq oldTab (getvar "CTAB"))
+  (setvar "CTAB" "Model")
+  (setq borderLay (strcat "AUTO_SEC_" code "_COLIND")
+        *AS_LAST_COLIND_LAYER* borderLay
+        copied 0 skipped 0 failed 0 seeds nil)
+  (foreach pts *AS_LAST_HATCH_POLYS*
+    (setq seed (AS:interior-pt pts))
+    (if seed (setq seeds (append seeds (list seed))))
+  )
+  (AS:ensure-layer-ex borderLay 3 nil 1)
+  (AS:clear-layer borderLay)
+  (foreach lay *CAPAS_PREDIOS_COMPLETOS*
+    (if (tblsearch "LAYER" lay)
+      (progn
+        (setq ss (ssget "_X" (list '(0 . "LWPOLYLINE,POLYLINE") (cons 8 lay) '(410 . "Model"))))
+        (if ss
+          (progn
+            (setq i 0 n (sslength ss))
+            (while (< i n)
+              (setq en (ssname ss i)
+                    bb (AS:ent-bbox en)
+                    pts (AS:poly-pts en))
+              (if (and bb pts (AS:poly-closed-p en) (AS:bbox-intersects-p bb regionBox))
+                (progn
+                  (setq affectedP nil)
+                  (foreach seed seeds
+                    (if (AS:pt-in-poly (car seed) (cadr seed) pts)
+                      (setq affectedP T)
+                    )
+                  )
+                  (if affectedP
+                    (setq skipped (1+ skipped))
+                    (progn
+                      (setq copyObj (vl-catch-all-apply 'vla-Copy
+                                    (list (vlax-ename->vla-object en))))
+                      (if (not (vl-catch-all-error-p copyObj))
+                        (progn
+                          (vl-catch-all-apply 'vlax-put-property (list copyObj 'Layer borderLay))
+                          (vl-catch-all-apply 'vlax-put-property (list copyObj 'Color 3))
+                          (vl-catch-all-apply 'vlax-put-property (list copyObj 'Lineweight 9))
+                          (vl-catch-all-apply 'command
+                            (list "_.DRAWORDER" (vlax-vla-object->ename copyObj) "" "_B"))
+                          (setq copied (1+ copied))
+                        )
+                        (setq failed (1+ failed))
+                      )
+                    )
+                  )
+                )
+              )
+              (setq i (1+ i))
+            )
+          )
+        )
+      )
+    )
+  )
+  (if (> copied 0)
+    (princ (strcat "\n[COLINDANTES] " (itoa copied) " predio(s) completo(s) copiado(s), verde ACI 3, linea 0.09 mm."))
+    (princ "\n[AVISO COLINDANTES] No se copiaron predios. Ejecuta DIAG_CAPAS_PLANOS y confirma la capa fuente de predios completos.")
+  )
+  (if (> skipped 0)
+    (princ (strcat "\n[COLINDANTES] Se excluyeron " (itoa skipped) " poligono(s) que contienen area afectada."))
+  )
+  (if (AS:layout-exists-p oldTab) (setvar "CTAB" oldTab))
+  (list copied skipped failed borderLay)
+)
+
+(defun c:DIAG_CAPAS_PLANOS (/ rec ss i n ed lay result)
+  ;; Inventario rapido de capas que pueden alimentar colindantes y eje vial.
+  (princ "\n--- DIAGNOSTICO DE CAPAS PARA COLINDANTES / VIAS ---")
+  (foreach lay *CAPAS_PREDIOS_COMPLETOS*
+    (if (tblsearch "LAYER" lay)
+      (progn
+        (setq ss (ssget "_X" (list '(0 . "LWPOLYLINE,POLYLINE") (cons 8 lay) '(410 . "Model"))))
+        (princ (strcat "\nCapa predial candidata " lay ": "
+                       (itoa (if ss (sslength ss) 0)) " polilinea(s)."))
+      )
+    )
+  )
+  (if (tblsearch "LAYER" *CAPA_VIVIENDAS*)
+    (progn
+      (setq ss (ssget "_X" (list '(0 . "LWPOLYLINE,POLYLINE") (cons 8 *CAPA_VIVIENDAS*) '(410 . "Model"))))
+      (princ (strcat "\nViviendas: " (itoa (if ss (sslength ss) 0)) " polilinea(s)."))
+    )
+  )
+  (if (tblsearch "LAYER" *CAPA_EJE_VIA*)
+    (progn
+      (setq ss (ssget "_X" (list '(0 . "LINE,LWPOLYLINE,POLYLINE,ARC") (cons 8 *CAPA_EJE_VIA*) '(410 . "Model"))))
+      (princ (strcat "\nEje vial candidato " *CAPA_EJE_VIA* ": "
+                     (itoa (if ss (sslength ss) 0)) " entidad(es)."))
+    )
+    (princ (strcat "\n[AVISO] No existe la capa de eje vial candidata " *CAPA_EJE_VIA* "."))
+  )
+  (princ "\n--- INVENTARIO DE CAPAS CON POLILINEAS EN MODELO ---")
+  (setq rec (tblnext "LAYER" T))
+  (while rec
+    (setq lay (cdr (assoc 2 rec))
+          ss (ssget "_X" (list '(0 . "LWPOLYLINE,POLYLINE") (cons 8 lay) '(410 . "Model"))))
+    (if ss
+      (princ (strcat "\n  " lay " : " (itoa (sslength ss)) " polilinea(s)"))
+    )
+    (setq rec (tblnext "LAYER"))
+  )
+  (princ "\n--- BLOQUES INSERTADOS EN CAPA 0 (MODELO/PAPEL) ---")
+  (setq ss (ssget "_X" '((0 . "INSERT") (8 . "0"))))
+  (if ss
+    (progn
+      (setq i 0 n (sslength ss))
+      (while (< i n)
+        (setq ed (entget (ssname ss i)))
+        (princ (strcat "\n  Bloque=" (if (cdr (assoc 2 ed)) (cdr (assoc 2 ed)) "?")
+                       " | Layout=" (if (cdr (assoc 410 ed)) (cdr (assoc 410 ed)) "Model")))
+        (setq i (1+ i))
+      )
+    )
+    (princ "\n  No se encontraron INSERT en capa 0.")
+  )
+  (princ "\nNota: confirma la capa predial de poligonos completos, el eje de carretera y el kilometraje oficial antes de activar colindantes/progresivas/leyenda de vivienda.")
+  (princ)
+)
+
+(defun AS:component-max-dims (ents / en pts m maxW maxH)
+  ;; Dimension maxima de una sola geometria afectada, no del conjunto disperso.
+  (setq maxW 0.0 maxH 0.0)
+  (foreach en ents
+    (setq pts (AS:clean-poly-pts (AS:poly-pts en) *VERT_MIN_DIST*)
+          m (AS:poly-metrics pts))
+    (if m
+      (progn
+        (setq maxW (max maxW (- (nth 2 m) (nth 0 m)))
+              maxH (max maxH (- (nth 3 m) (nth 1 m))))
+      )
+    )
+  )
+  (list maxW maxH)
+)
+
+(defun AS:rebuild-part-table (code sc pts rBox tableLay layoutName /
+                              oldTab oldTarget oldX1 oldY2 oldScale oldLeft oldTop
+                              cleanPts n j rows area perimeter prev next d angleSecs angleSec
+                              angleSum angleTarget vps vpTabla ed p10 vpW vpH margin
+                              x1 x2 y1 y2 paperBox result solidSS textSS lineSS vpOff orderOK)
+  ;; Cada hoja dibuja su cuadro UTM directamente en Espacio Papel.
+  ;; No depende de transformaciones Modelo->Papel ni de un viewport de tabla activo.
+  (setq result nil cleanPts (AS:orient-cw (AS:clean-poly-pts pts *VERT_MIN_DIST*)))
+  (if (and cleanPts (>= (length cleanPts) 3) tableLay layoutName)
+    (progn
+      (setq oldTab (getvar "CTAB")
+            oldTarget *AS_PP_TARGET_LAYOUT*
+            oldX1 *AS_PP_MODEL_X1* oldY2 *AS_PP_MODEL_Y2*
+            oldScale *AS_PP_MAP_SCALE*
+            oldLeft *AS_PP_PAPER_LEFT* oldTop *AS_PP_PAPER_TOP*
+            n (length cleanPts) rows nil area (nth 4 (AS:poly-metrics cleanPts))
+            perimeter 0.0 angleSecs nil angleSum 0
+            angleTarget (* (- n 2) 648000)
+            j 0)
+      (while (< j n)
+        (setq angleSecs (append angleSecs (list (AS:pp-angle-seconds cleanPts j)))
+              j (1+ j)))
+      (setq j 0)
+      (while (< j n)
+        (setq prev (nth j cleanPts)
+              next (nth (if (= j (1- n)) 0 (1+ j)) cleanPts)
+              d (AS:dist2d prev next)
+              angleSec (if (= j (1- n)) (- angleTarget angleSum) (nth j angleSecs))
+              angleSum (+ angleSum angleSec)
+              rows (append rows (list (list (1+ j)
+                                             (if (= j (1- n)) 1 (+ j 2))
+                                             (AS:pp-seconds-dms angleSec)
+                                             (car prev) (cadr prev) d)))
+              perimeter (+ perimeter d)
+              j (1+ j)))
+      (setvar "CTAB" layoutName)
+      (command "_.PSPACE")
+      (setq vps (AS:find-vps layoutName)
+            vpTabla (nth 2 vps)
+            ed (if vpTabla (entget vpTabla) nil)
+            p10 (if ed (cdr (assoc 10 ed)) nil)
+            vpW (if ed (cdr (assoc 40 ed)) 0.0)
+            vpH (if ed (cdr (assoc 41 ed)) 0.0)
+            margin 1.5)
+      (if (and vpTabla p10 (> vpW (* 2.0 margin)) (> vpH (* 2.0 margin)))
+        (progn
+          (setq orderOK (AS:pp-set-paper-over-viewports layoutName))
+          (if orderOK
+            (progn
+              ;; Limpiar solo este layout: no borrar tablas de continuacion
+              ;; ni cuadros ya generados en otras laminas del mismo sector.
+              (AS:clear-layer-on-layout tableLay layoutName)
+              (AS:ensure-layer-ex tableLay 7 nil 1)
+              (setq x1 (+ (- (car p10) (* 0.5 vpW)) margin)
+                    x2 (- (+ (car p10) (* 0.5 vpW)) margin)
+                    y1 (+ (- (cadr p10) (* 0.5 vpH)) margin)
+                    y2 (- (+ (cadr p10) (* 0.5 vpH)) margin)
+                    paperBox (list x1 y1 x2 y2)
+                    *AS_PP_TARGET_LAYOUT* layoutName
+                    *AS_PP_MODEL_X1* 0.0 *AS_PP_MODEL_Y2* 0.0
+                    *AS_PP_MAP_SCALE* 1.0
+                    *AS_PP_PAPER_LEFT* 0.0 *AS_PP_PAPER_TOP* 0.0)
+              (AS:pp-draw-table paperBox 1000.0 code rows area perimeter tableLay)
+              (command "_.REGEN")
+              (setq solidSS (ssget "_X" (list '(0 . "SOLID") (cons 8 tableLay) (cons 410 layoutName)))
+                    textSS (ssget "_X" (list '(0 . "TEXT") (cons 8 tableLay) (cons 410 layoutName)))
+                    lineSS (ssget "_X" (list '(0 . "LINE") (cons 8 tableLay) (cons 410 layoutName))))
+              (setq vpOff (AS:pp-blank-table-viewport vpTabla))
+              (if (and solidSS textSS lineSS
+                       (>= (sslength textSS) (+ (* n 6) 12))
+                       (>= (sslength lineSS) 10))
+                (progn
+                  (setq result T)
+                  (princ (strcat "\n[TABLA PAPEL OK] " layoutName
+                                 " | vertices=" (itoa n)
+                                 " | textos=" (itoa (sslength textSS))
+                                 " | escala=1/" (AS:fmt-scale sc)
+                                 " | area afectacion=" (rtos (/ area 10000.0) 2 4)
+                                 " Ha | area total del predio="
+                                 (if *AS_PP_TOTAL_AREA_HA* (rtos *AS_PP_TOTAL_AREA_HA* 2 3) "--") " Ha.")))
+                )
+                (princ (strcat "\n[ERROR TABLA PAPEL] Tabla incompleta en " layoutName
+                               " | SOLID=" (if solidSS (itoa (sslength solidSS)) "0")
+                               " | TEXT=" (if textSS (itoa (sslength textSS)) "0")
+                               " | LINE=" (if lineSS (itoa (sslength lineSS)) "0") "."))
+            )
+            (princ (strcat "\n[ERROR TABLA PAPEL] No se pudo confirmar PlotViewportsFirst=TRUE en " layoutName "."))
+          )
+        )
+        (princ (strcat "\n[ERROR TABLA PAPEL] No se encontro viewport CUADROS utilizable en " layoutName "."))
+      )
+      (setq *AS_PP_TARGET_LAYOUT* oldTarget
+            *AS_PP_MODEL_X1* oldX1 *AS_PP_MODEL_Y2* oldY2
+            *AS_PP_MAP_SCALE* oldScale
+            *AS_PP_PAPER_LEFT* oldLeft *AS_PP_PAPER_TOP* oldTop)
+      (if (AS:layout-exists-p oldTab) (setvar "CTAB" oldTab))
+    )
+  )
+  result
+)
+
+(defun AS:rebuild-part-table-over-main (code sc pts tableLay layoutName vpMain /
+                                        oldTab oldTarget oldX1 oldY2 oldScale oldLeft oldTop
+                                        cleanPts n j rows rows1 rows2 half rowRec prev next d
+                                        angleSecs angleSec angleSum angleTarget area perimeter
+                                        ed p10 vpW vpH margin gap x1 x2 y1 y2 panelW
+                                        box1 box2 orderOK solidSS textSS lineSS result
+                                        oldFillHeight oldTextScale oldWidthFactor
+                                        drawRes1 drawRes2 coverage1 coverage2
+                                        widthCoverage1 widthCoverage2 widthCoverageTotal)
+  ;; Lamina de continuacion: usa el rectangulo fisico del viewport grande
+  ;; y distribuye los vertices en dos tablas consecutivas, como el plano de referencia.
+  (setq result nil cleanPts (AS:orient-cw (AS:clean-poly-pts pts *VERT_MIN_DIST*)))
+  (if (and cleanPts (>= (length cleanPts) 26) tableLay layoutName vpMain)
+    (progn
+      (setq oldTab (getvar "CTAB")
+            oldTarget *AS_PP_TARGET_LAYOUT*
+            oldX1 *AS_PP_MODEL_X1* oldY2 *AS_PP_MODEL_Y2*
+            oldScale *AS_PP_MAP_SCALE*
+            oldLeft *AS_PP_PAPER_LEFT* oldTop *AS_PP_PAPER_TOP*
+            n (length cleanPts) rows nil rows1 nil rows2 nil
+            area (nth 4 (AS:poly-metrics cleanPts))
+            perimeter 0.0 angleSecs nil angleSum 0
+            angleTarget (* (- n 2) 648000)
+            j 0)
+      (while (< j n)
+        (setq angleSecs (append angleSecs (list (AS:pp-angle-seconds cleanPts j)))
+              j (1+ j)))
+      (setq j 0)
+      (while (< j n)
+        (setq prev (nth j cleanPts)
+              next (nth (if (= j (1- n)) 0 (1+ j)) cleanPts)
+              d (AS:dist2d prev next)
+              angleSec (if (= j (1- n)) (- angleTarget angleSum) (nth j angleSecs))
+              angleSum (+ angleSum angleSec)
+              rowRec (list (1+ j)
+                           (if (= j (1- n)) 1 (+ j 2))
+                           (AS:pp-seconds-dms angleSec)
+                           (car prev) (cadr prev) d)
+              rows (append rows (list rowRec))
+              perimeter (+ perimeter d)
+              j (1+ j)))
+      ;; Dos bloques de igual carga; el bloque izquierdo conserva los primeros vertices.
+      (setq half (fix (/ n 2.0))
+            j 0)
+      (foreach rowRec rows
+        (if (< j half)
+          (setq rows1 (append rows1 (list rowRec)))
+          (setq rows2 (append rows2 (list rowRec))))
+        (setq j (1+ j)))
+      (setvar "CTAB" layoutName)
+      (command "_.PSPACE")
+      (setq ed (entget vpMain)
+            p10 (cdr (assoc 10 ed))
+            vpW (cdr (assoc 40 ed))
+            vpH (cdr (assoc 41 ed))
+            margin 3.0
+            gap 3.0)
+      (if (and p10 (> vpW (+ (* 2.0 margin) gap 30.0))
+               (> vpH (* 2.0 margin)) (> (length rows1) 0) (> (length rows2) 0))
+        (progn
+          (setq orderOK (AS:pp-set-paper-over-viewports layoutName))
+          (if orderOK
+            (progn
+              (AS:clear-layer-on-layout tableLay layoutName)
+              (AS:ensure-layer-ex tableLay 7 nil 1)
+              ;; Las dos tablas de continuacion ocupan practicamente TODO el ancho
+              ;; del viewport grande. El localizador y la leyenda estan en su zona
+              ;; independiente del layout: no se reserva otro 26% dentro del VP.
+              (setq x1 (+ (- (car p10) (* 0.5 vpW)) margin)
+                    x2 (- (+ (car p10) (* 0.5 vpW)) margin)
+                    y1 (+ (- (cadr p10) (* 0.5 vpH)) margin)
+                    y2 (- (+ (cadr p10) (* 0.5 vpH)) margin)
+                    panelW (/ (- (- x2 x1) gap) 2.0)
+                    box1 (list x1 y1 (+ x1 panelW) y2)
+                    box2 (list (+ x1 panelW gap) y1 x2 y2)
+                    *AS_PP_TARGET_LAYOUT* layoutName
+                    *AS_PP_MODEL_X1* 0.0 *AS_PP_MODEL_Y2* 0.0
+                    *AS_PP_MAP_SCALE* 1.0
+                    *AS_PP_PAPER_LEFT* 0.0 *AS_PP_PAPER_TOP* 0.0)
+              ;; La continuacion utiliza el alto y casi todo el ancho del viewport.
+              ;; La tipografia conserva el tamano aprobado; se amplian las celdas
+              ;; de ANGULO, ESTE y NORTE. Tablas normales no cambian.
+              (setq oldFillHeight *AS_PP_FILL_TABLE_HEIGHT*
+                    oldTextScale *AS_PP_TABLE_TEXT_SCALE*
+                    oldWidthFactor *AS_PP_TABLE_WIDTH_FACTOR*
+                    *AS_PP_FILL_TABLE_HEIGHT* T
+                    *AS_PP_TABLE_TEXT_SCALE* 1.25
+                    *AS_PP_TABLE_WIDTH_FACTOR* 0.86)
+              ;; Captura errores para restaurar siempre los controles temporales.
+              (setq drawRes1
+                      (vl-catch-all-apply 'AS:pp-draw-table
+                        (list box1 1000.0 code rows1 area perimeter tableLay))
+                    drawRes2
+                      (vl-catch-all-apply 'AS:pp-draw-table
+                        (list box2 1000.0 code rows2 area perimeter tableLay)))
+              (setq *AS_PP_FILL_TABLE_HEIGHT* oldFillHeight
+                    *AS_PP_TABLE_TEXT_SCALE* oldTextScale
+                    *AS_PP_TABLE_WIDTH_FACTOR* oldWidthFactor)
+              (if (or (vl-catch-all-error-p drawRes1)
+                      (vl-catch-all-error-p drawRes2)
+                      (not (and (listp drawRes1) (= (length drawRes1) 4)
+                                (listp drawRes2) (= (length drawRes2) 4))))
+                (princ (strcat "\n[ERROR TABLA CONTINUACION] Fallo al dibujar los dos cuadros en " layoutName "."))
+                (progn
+                  (command "_.REGEN")
+                  (setq coverage1 (/ (- (nth 3 drawRes1) (nth 1 drawRes1)) (max 1e-9 vpH))
+                        coverage2 (/ (- (nth 3 drawRes2) (nth 1 drawRes2)) (max 1e-9 vpH))
+                        widthCoverage1 (/ (- (nth 2 drawRes1) (nth 0 drawRes1)) (max 1e-9 vpW))
+                        widthCoverage2 (/ (- (nth 2 drawRes2) (nth 0 drawRes2)) (max 1e-9 vpW))
+                        widthCoverageTotal (+ widthCoverage1 widthCoverage2 (/ gap (max 1e-9 vpW)))
+                        solidSS (ssget "_X" (list '(0 . "SOLID") (cons 8 tableLay) (cons 410 layoutName)))
+                        textSS  (ssget "_X" (list '(0 . "TEXT") (cons 8 tableLay) (cons 410 layoutName)))
+                        lineSS  (ssget "_X" (list '(0 . "LINE") (cons 8 tableLay) (cons 410 layoutName))))
+                  (if (and solidSS (>= (sslength solidSS) 2)
+                           textSS (>= (sslength textSS) (+ (* n 6) 24))
+                           lineSS (>= (sslength lineSS) (+ n 25))
+                           (>= coverage1 0.90) (>= coverage2 0.90)
+                           (>= widthCoverage1 0.40) (>= widthCoverage2 0.40)
+                           (>= widthCoverageTotal 0.90))
+                    (progn
+                      (setq result T)
+                      (princ (strcat "\n[TABLA CONTINUACION OK] " layoutName
+                                     " | vertices=" (itoa n)
+                                     " | bloques=" (itoa (length rows1)) "+" (itoa (length rows2))
+                                     " | alto VP=" (rtos (* 100.0 (min coverage1 coverage2)) 2 1) "%"
+                                     " | ancho total VP=" (rtos (* 100.0 widthCoverageTotal) 2 1) "%"
+                                     " | textos=" (itoa (sslength textSS)) ".")))
+                    (princ (strcat "\n[ERROR TABLA CONTINUACION] Tabla incompleta/compacta en " layoutName
+                                   " | alto1=" (rtos (* 100.0 coverage1) 2 1) "%"
+                                   " | alto2=" (rtos (* 100.0 coverage2) 2 1) "%"
+                                   " | ancho1=" (rtos (* 100.0 widthCoverage1) 2 1) "%"
+                                   " | ancho2=" (rtos (* 100.0 widthCoverage2) 2 1) "%"
+                                   " | ancho total=" (rtos (* 100.0 widthCoverageTotal) 2 1) "%"
+                                   " | SOLID=" (if solidSS (itoa (sslength solidSS)) "0")
+                                   " | TEXT=" (if textSS (itoa (sslength textSS)) "0")
+                                   " | LINE=" (if lineSS (itoa (sslength lineSS)) "0") "."))
+                ))
+            ))
+            (princ (strcat "\n[ERROR TABLA CONTINUACION] No se pudo verificar el orden de trazado en " layoutName "."))
+          )
+        )
+        (princ (strcat "\n[ERROR TABLA CONTINUACION] Viewport grande no utilizable en " layoutName "."))
+      )
+      (setq *AS_PP_TARGET_LAYOUT* oldTarget
+            *AS_PP_MODEL_X1* oldX1 *AS_PP_MODEL_Y2* oldY2
+            *AS_PP_MAP_SCALE* oldScale
+            *AS_PP_PAPER_LEFT* oldLeft *AS_PP_PAPER_TOP* oldTop)
+      (if (AS:layout-exists-p oldTab) (setvar "CTAB" oldTab))
+    )
+  )
+  result
+)
+
+(defun AS:apply-sector-to-layout-CORE(layName rec labelIdx polys
+                                  polyLay hatchLay vertLay rectLay clearBefore /
+                                  code geom minx miny maxx maxy status afectEnts
+                                  cx cy pw ph vps vpMain vpUbic vpTabla
+                                  edMain vpW vpH sc viewH mainViewW maxDims maxPartW maxPartH
+                                  edTab tbW tbH rectW rectH gap rx1 ry1 rx2 ry2
+                                  tbCx tbCy rectBox edUbic uH uViewH mlCount mlUbicCount)
+  (setq code (cdr (assoc "CODIGO" rec)))
+  (setq geom (AS:geom-for-code code labelIdx polys
+                               (cdr (assoc "AREA_AFECT" rec))
+                               (cdr (assoc "AREA_TOTAL" rec))))
+  (if (null geom)
+    nil
+    (progn
+      (setq minx (nth 0 geom) miny (nth 1 geom)
+            maxx (nth 2 geom) maxy (nth 3 geom)
+            status (nth 4 geom)
+            afectEnts (nth 5 geom)
+            cx (* 0.5 (+ minx maxx))
+            cy (* 0.5 (+ miny maxy))
+            pw (- maxx minx)
+            ph (- maxy miny))
+
+      ;; Pre-crear capas FULLPP si faltan para que VPLAYER las aisle correctamente
+      (AS:ensure-fullpp-layers)
+
+      (setvar "CTAB" layName)
+      (command "_.PSPACE")
+      (command "_.ZOOM" "_E")
+
+      (setq vps (AS:find-vps layName)
+            vpMain  (nth 0 vps)
+            vpUbic  (nth 1 vps)
+            vpTabla (nth 2 vps))
+
+      (if vpMain
+        (progn
+          (setq edMain (entget vpMain)
+                vpW (cdr (assoc 40 edMain))
+                vpH (cdr (assoc 41 edMain))
+                maxDims (AS:component-max-dims afectEnts)
+                maxPartW (car maxDims)
+                maxPartH (cadr maxDims)
+                sc (AS:pick-scale (if (> maxPartW 0.0) maxPartW pw)
+                                  (if (> maxPartH 0.0) maxPartH ph) vpW vpH)
+                viewH (* vpH (/ sc 1000.0))
+                mainViewW (* vpW (/ sc 1000.0)))
+
+          ;; Tamano y posicion del rectangulo guia en Espacio Modelo (a la derecha de vpMain)
+          (if vpTabla
+            (setq edTab (entget vpTabla)
+                  tbW (cdr (assoc 40 edTab))
+                  tbH (cdr (assoc 41 edTab)))
+            (setq tbW *TABLA_ANCHO_MM*
+                  tbH *TABLA_ALTO_MM*)
+          )
+          (setq rectW (* tbW (/ sc 1000.0))
+                rectH (* tbH (/ sc 1000.0))
+                gap   (max 4.0 (* 0.12 mainViewW))
+                rx1   (+ cx (* 0.5 mainViewW) gap)
+                ry1   (- cy (* 0.5 rectH))
+                rx2   (+ rx1 rectW)
+                ry2   (+ ry1 rectH)
+                tbCx  (* 0.5 (+ rx1 rx2))
+                tbCy  cy
+                rectBox (list rx1 ry1 rx2 ry2))
+
+          ;; Guardar estado para IR_FULLPP y AJUSTAR_FULLPP
+          (setq *AS_LAST_LAYOUT*  layName
+                *AS_LAST_CODE*    code
+                *AS_LAST_SCALE*   sc
+                *AS_LAST_POLYBOX* (list minx miny maxx maxy)
+                *AS_LAST_RECTBOX* rectBox)
+
+          ;; Limpiar capas destino si corresponde y dibujar en Modelo
+          (if clearBefore
+            (progn
+              (AS:clear-layer polyLay)
+              (if (/= (strcase hatchLay) (strcase polyLay))
+                (AS:clear-layer hatchLay)
+              )
+              (if (and (/= (strcase vertLay) (strcase polyLay))
+                       (/= (strcase vertLay) (strcase hatchLay)))
+                (AS:clear-layer vertLay)
+              )
+              (if (and rectLay (/= rectLay "")
+                       (/= (strcase rectLay) (strcase polyLay)))
+                (AS:clear-layer rectLay)
+              )
+            )
+          )
+          ;; FILLMODE=1 es imprescindible para que el HATCH SOLID gris se vea y plotee.
+          (setvar "FILLMODE" 1)
+          (AS:draw-sector-graphics afectEnts sc polyLay hatchLay vertLay rectLay rectBox)
+
+          ;; 1. Encuadrar y aislar Viewport Principal (vpMain)
+          (setvar "CTAB" layName)
+          (AS:set-vp-view vpMain cx cy viewH 'KEEP)
+          (AS:set-vp-only-layers vpMain (AS:build-keep-layers-map polyLay hatchLay vertLay))
+          ;; El MLeader principal se actualiza despues de dibujar las etiquetas de
+          ;; grilla en Papel, para que la deteccion de colisiones disponga de sus cajas.
+
+          ;; 2. Encuadrar Viewport de Ubicacion (1/25,000)
+          (if vpUbic
+            (progn
+              (setq edUbic (entget vpUbic)
+                    uH (cdr (assoc 41 edUbic))
+                    uViewH (* uH (/ *ESCALA_UBIC* 1000.0)))
+              (AS:set-vp-view vpUbic cx cy uViewH 'KEEP)
+              ;; Actualizar tambien la Multileader que esta SOBRE el viewport pequeno.
+              ;; Sus puntas usan la transformacion especifica de vpUbic.
+              (setq mlUbicCount
+                (AS:update-sector-ubic-mleader layName vpUbic *AS_LAST_HATCH_POLYS*
+                                               (cdr (assoc "SECTOR" rec)) code))
+              (AS:vp-freeze-layers vpUbic
+                (append *CAPAS_UBIC_OCULTAS*
+                  (list *AS_LAST_VERT_LAYER* *AS_LAST_DIST_LAYER*
+                        *AS_LAST_TABLE_LAYER* *AS_LAST_GRID_LAYER*)))
+            )
+          )
+
+          ;; La capa CUADROS contiene marcos de viewports, no geometria imprimible.
+          (AS:ensure-layer-ex *CAPA_VP_TABLA_ALT* *CUADRO_COLOR_ACI* nil 0)
+          (AS:ensure-layer-ex *CAPA_VP_TABLA* *CUADRO_COLOR_ACI* nil 0)
+          ;; 3. Encuadrar y aislar Viewport del Cuadro de Datos Tecnicos (vpTabla)
+          (if (and vpTabla *MOSTRAR_CUADRO_GUIA*)
+            (progn
+              (AS:set-vp-view vpTabla tbCx tbCy rectH *BLOQUEAR_VP_TABLA*)
+              (AS:set-vp-only-layers vpTabla (AS:build-keep-layers-table rectLay))
+            )
+          )
+
+          ;; 3b. Grilla de coordenadas (Espacio Papel) sobre vpMain
+          (if (and *GRILLA_ACTIVA* (not *AS_BATCH_ACTIVO*))
+            (progn
+              (setvar "CTAB" layName)
+              (command "_.PSPACE")
+              (AS:draw-grid layName vpMain cx cy)
+            )
+          )
+
+          ;; Ahora las etiquetas GRILLA_COORD ya existen en Papel: el MLeader
+          ;; puede evitar tanto sus cajas como las areas hatch, moviendose solo en Y.
+          (setq mlCount (AS:update-sector-red-mleader layName vpMain *AS_LAST_HATCH_POLYS* code))
+
+          ;; 4. Actualizar membrete y textos sueltos
+          (AS:update-membrete layName rec)
+          (AS:update-loose-texts layName rec sc)
+          (command "_.PSPACE")
+          (command "_.ZOOM" "_E")
+          (if (not *AS_BATCH_ACTIVO*) (command "_.REGENALL"))
+          (list sc status (if vpTabla T nil))
+        )
+        (list 0.0 "ERROR_SIN_VIEWPORT" nil)
+      )
+    )
+  )
+)
+
+(defun AS:unique-pdf-path (dir baseName / p n)
+  (setq p (strcat dir baseName ".pdf") n 2)
+  (while (findfile p)
+    (setq p (strcat dir baseName "_" (itoa n) ".pdf")
+          n (1+ n))
+  )
+  p
+)
+
+(defun AS:pp-set-paper-over-viewports-core (layoutName / acad doc lays lo res check)
+  ;; El mapa del viewport debe trazarse primero y la mascara/tabla de Papel al final.
+  ;; PlotViewportsFirst=T significa viewports primero, entidades de Papel al final.
+  (vl-load-com)
+  (setq acad (vlax-get-acad-object)
+        doc (vla-get-ActiveDocument acad)
+        lays (vla-get-Layouts doc)
+        lo (vla-Item lays layoutName)
+        res (vl-catch-all-apply 'vlax-put-property
+               (list lo 'PlotViewportsFirst :vlax-true)))
+  (if (not (vl-catch-all-error-p res))
+    (progn
+      (setq check (vl-catch-all-apply 'vlax-get-property (list lo 'PlotViewportsFirst)))
+      (and (not (vl-catch-all-error-p check)) (= check :vlax-true))
+    )
+    nil
+  )
+)
+(defun AS:pp-set-paper-over-viewports (layoutName / res ok)
+  ;; FBOUNDP no forma parte de AutoLISP y provocaba el error que interrumpia
+  ;; PROBAR_SECTOR antes de ajustar/apagar CUADROS y dibujar la tabla en Papel.
+  ;; vl-load-com carga las funciones ActiveX utilizadas por el modulo.
+  (if (and layoutName (/= layoutName ""))
+    (progn
+      (vl-load-com)
+      (setq res (vl-catch-all-apply 'AS:pp-set-paper-over-viewports-core
+                   (list layoutName)))
+      (if (vl-catch-all-error-p res)
+        (progn
+          (princ (strcat "\n[ERROR ORDEN PAPEL] "
+                         (vl-catch-all-error-message res)))
+          nil
+        )
+        (progn
+          (setq ok (= res T))
+          (if ok
+            (princ "\n[OK ORDEN PAPEL] Viewports primero; mascara y tabla de Papel al final.")
+            (princ "\n[ERROR ORDEN PAPEL] AutoCAD no confirmo PlotViewportsFirst=TRUE.")
+          )
+          ok
+        )
+      )
+    )
+    nil
+  )
+)
+
+(defun AS:find-pc3-fullpath (pc3Name / acad prefs files pcDirs dirs dir lastCh candidate found)
+  ;; Busca el PC3 en Printer Configuration Search Path de AutoCAD.
+  (vl-load-com)
+  (setq found nil acad (vlax-get-acad-object)
+        prefs (vl-catch-all-apply 'vla-get-Preferences (list acad)))
+  (if (not (vl-catch-all-error-p prefs))
+    (progn
+      (setq files (vl-catch-all-apply 'vla-get-Files (list prefs)))
+      (if (not (vl-catch-all-error-p files))
+        (progn
+          (setq pcDirs (vl-catch-all-apply 'vla-get-PrinterConfigPath (list files)))
+          (if (not (vl-catch-all-error-p pcDirs))
+            (foreach dir (AS:split-char pcDirs ";")
+              (if (and (null found) (/= (AS:trim dir) ""))
+                (progn
+                  (setq dir (AS:trim dir)
+                        lastCh (substr dir (strlen dir) 1)
+                        candidate (strcat dir
+                          (if (member lastCh '("\\" "/")) "" "\\") pc3Name))
+                  (if (findfile candidate) (setq found (findfile candidate)))
+                )
+              )
+            )
+          )
+        )
+      )
+    )
+  )
+  (if (null found) (setq found (findfile pc3Name)))
+  found
+)
+
+(defun AS:force-a3-layout (layName / acad doc lo current cfgRes res arr names best item rank bestRank setRes check cfgNow cfgOK)
+  ;; Busca un medio A3 real dentro del PC3 del layout; no inventa nombres de papel.
+  (if (not *A3_FORZAR*)
+    T
+    (progn
+      (vl-load-com)
+      (setvar "CTAB" layName)
+      (setq acad (vlax-get-acad-object)
+            doc (vla-get-ActiveDocument acad)
+            lo (vla-get-ActiveLayout doc)
+            cfgNow (vl-catch-all-apply 'vlax-get-property (list lo 'ConfigName))
+            cfgOK T)
+      (if (or (vl-catch-all-error-p cfgNow)
+              (/= (strcase cfgNow) (strcase *PLOTTER_PDF*)))
+        (progn
+          (setq cfgRes (vl-catch-all-apply 'vlax-put-property (list lo 'ConfigName *PLOTTER_PDF*)))
+          (if (not (vl-catch-all-error-p cfgRes))
+            (vl-catch-all-apply 'vla-RefreshPlotDeviceInfo (list lo))
+          )
+        )
+      )
+      (setq cfgNow (vl-catch-all-apply 'vlax-get-property (list lo 'ConfigName)))
+      (if (or (vl-catch-all-error-p cfgNow)
+              (/= (strcase cfgNow) (strcase *PLOTTER_PDF*)))
+        (progn
+          (princ (strcat "\n[ERROR A3] No se pudo fijar el dispositivo " *PLOTTER_PDF* " en " layName "."))
+          (setq cfgOK nil)
+        )
+      )
+      (setq current (vl-catch-all-apply 'vlax-get-property (list lo 'CanonicalMediaName))
+            current (if (vl-catch-all-error-p current) "" current)
+            res (vl-catch-all-apply 'vlax-invoke-method (list lo 'GetCanonicalMediaNames))
+            names nil best nil bestRank 999)
+      (if (and cfgOK (not (vl-catch-all-error-p res)))
+        (progn
+          (setq arr (if (= (type res) 'VARIANT) (vlax-variant-value res) res))
+          (if (= (type arr) 'SAFEARRAY)
+            (setq names (vlax-safearray->list arr))
+          )
+        )
+      )
+      (if (and cfgOK (= (type current) 'STR) (vl-string-search "A3" (strcase current)))
+        (setq best current bestRank 0)
+      )
+      (foreach item names
+        (if (and (= (type item) 'STR) (vl-string-search "A3" (strcase item)))
+          (progn
+            (setq rank 10)
+            (if (vl-string-search (strcase *A3_MEDIA_PREFERIDA*) (strcase item))
+              (setq rank 1)
+            )
+            (if (vl-string-search "FULL_BLEED" (strcase item))
+              (setq rank (+ rank 2))
+            )
+            (if (< rank bestRank) (setq best item bestRank rank))
+          )
+        )
+      )
+      (if (and cfgOK best)
+        (progn
+          (setq setRes (vl-catch-all-apply 'vlax-put-property (list lo 'CanonicalMediaName best)))
+          (if (not (vl-catch-all-error-p setRes))
+            (progn
+              (vl-catch-all-apply 'vla-RefreshPlotDeviceInfo (list lo))
+              (setq check (vl-catch-all-apply 'vlax-get-property (list lo 'CanonicalMediaName)))
+              (if (and (not (vl-catch-all-error-p check))
+                       (vl-string-search "A3" (strcase check)))
+                (progn
+                  (princ (strcat "\n[FORMATO A3] " layName " -> " check))
+                  T
+                )
+                (progn (princ (strcat "\n[ERROR A3] AutoCAD no confirmo A3 en " layName ".")) nil)
+              )
+            )
+            (progn
+              (princ (strcat "\n[ERROR A3] No se pudo asignar el medio A3 a " layName "."))
+              nil
+            )
+          )
+        )
+        (progn
+          (princ (strcat "\n[ERROR A3] El PC3 del layout " layName
+                         " no ofrece ningun medio A3. Revisa DWG To PDF.pc3."))
+          nil
+        )
+      )
+    )
+  )
+)
+
+(defun AS:plot-layout-pdf-core (layName pdfPath / acad doc lo activeName cfgName
+                                plotObj pc3Path res fileSize delRes configOK plotTrue vres)
+  ;; Solo se permite imprimir cuando el layout activo coincide con el solicitado.
+  (setvar "CTAB" layName)
+  (setq acad (vlax-get-acad-object)
+        doc (vla-get-ActiveDocument acad)
+        lo (vla-get-ActiveLayout doc)
+        activeName (vla-get-Name lo))
+  (if (/= (strcase activeName) (strcase layName))
+    (progn
+      (princ (strcat "\n[ERROR PDF] Layout solicitado=" layName
+                     "; layout activo=" activeName ". Se cancela para no imprimir la plantilla."))
+      nil
+    )
+    (if (not (AS:force-a3-layout layName))
+      nil
+      (progn
+      (setq pc3Path (AS:find-pc3-fullpath *PLOTTER_PDF*)
+            cfgName (vla-get-ConfigName lo)
+            configOK T)
+      (if pc3Path
+        (princ (strcat "\n[PDF ACTIVEX] PC3: " pc3Path))
+        (progn
+          ;; Si no se resolvio la ruta, el layout debe tener/asignar el PC3 PDF.
+          (if (/= (strcase cfgName) (strcase *PLOTTER_PDF*))
+            (progn
+              (vl-catch-all-apply 'vla-RefreshPlotDeviceInfo (list lo))
+              (setq res (vl-catch-all-apply 'vla-put-ConfigName (list lo *PLOTTER_PDF*)))
+              (if (vl-catch-all-error-p res)
+                (progn
+                  (setq configOK nil)
+                  (princ (strcat "\n[ERROR PDF] No se pudo asignar PC3: "
+                                 (vl-catch-all-error-message res)))
+                )
+                (progn
+                  (vl-catch-all-apply 'vla-RefreshPlotDeviceInfo (list lo))
+                  (setq cfgName (vla-get-ConfigName lo))
+                  (if (/= (strcase cfgName) (strcase *PLOTTER_PDF*))
+                    (setq configOK nil)
+                  )
+                )
+              )
+            )
+          )
+        )
+      )
+      (if (findfile pdfPath)
+        (progn
+          (setq delRes (vl-catch-all-apply 'vl-file-delete (list pdfPath)))
+          (if (findfile pdfPath)
+            (setq delRes nil)
+            (setq delRes T)
+          )
+        )
+        (setq delRes T)
+      )
+      (if (not configOK)
+        (progn
+          (princ "\n[ERROR PDF] No se pudo confirmar DWG To PDF.pc3; no se imprimio con otro dispositivo.")
+          nil
+        )
+        (if (not delRes)
+          (progn (princ (strcat "\n[ERROR PDF] No se pudo reemplazar: " pdfPath)) nil)
+          (progn
+          ;; PlotToFile sin SetLayoutsToPlot imprime exclusivamente ActiveLayout.
+          (vl-catch-all-apply 'vla-Regen (list doc 1))
+          (setq plotObj (vla-get-Plot doc))
+          (princ (strcat "\n[PDF ACTIVEX] Imprimiendo unicamente: " activeName))
+          (if pc3Path
+            (setq res (vl-catch-all-apply 'vla-PlotToFile
+                         (list plotObj pdfPath pc3Path)))
+            (setq res (vl-catch-all-apply 'vla-PlotToFile
+                         (list plotObj pdfPath)))
+          )
+          (if (vl-catch-all-error-p res)
+            (progn
+              (princ (strcat "\n[ERROR PDF ACTIVEX] "
+                             (vl-catch-all-error-message res)))
+              (if (findfile pdfPath)
+                (vl-catch-all-apply 'vl-file-delete (list pdfPath)))
+              nil
+            )
+            (progn
+              (setq fileSize (if (findfile pdfPath) (vl-file-size pdfPath) 0)
+                    vres (if (= (type res) 'VARIANT)
+                           (vl-catch-all-apply 'vlax-variant-value (list res))
+                           res)
+                    plotTrue (or (eq vres :vlax-true) (eq vres T) (equal vres 1) (equal vres -1)))
+              (if (and plotTrue (> fileSize 500))
+                (progn
+                  (princ (strcat "\n[PDF OK] " activeName " -> " pdfPath
+                                 " (" (itoa fileSize) " bytes)"))
+                  T
+                )
+                (progn
+                  (princ (strcat "\n[ERROR PDF] ActiveX no confirmo un PDF valido para " activeName
+                               "; retorno=" (vl-princ-to-string vres)
+                               "; bytes=" (itoa fileSize)))
+                  (if (findfile pdfPath)
+                    (vl-catch-all-apply 'vl-file-delete (list pdfPath)))
+                  nil
+                )
+              )
+            )
+          )
+          )
+        )
+      )
+    )
+  )
+)
+  )
+
+(defun AS:plot-layout-pdf (layName pdfPath / orderOK oldBg result)
+  ;; ActiveX evita el -PLOT interactivo, que puede cambiar de prompts y dejar
+  ;; respuestas pendientes. Un error de impresion se captura sin abortar AUTO_TODO.
+  (setq orderOK (AS:pp-set-paper-over-viewports layName))
+  (if (not orderOK)
+    (progn
+      (princ (strcat "\n[PDF CANCELADO] No se pudo configurar el orden de papel en " layName "."))
+      nil
+    )
+    (progn
+      (setq oldBg (getvar "BACKGROUNDPLOT"))
+      (vl-load-com)
+      (setvar "BACKGROUNDPLOT" 0)
+      (setq result (vl-catch-all-apply 'AS:plot-layout-pdf-core (list layName pdfPath)))
+      (setvar "BACKGROUNDPLOT" oldBg)
+      (if (vl-catch-all-error-p result)
+        (progn
+          (princ (strcat "\n[ERROR PDF ACTIVEX] "
+                         (vl-catch-all-error-message result)))
+          nil
+        )
+        result
+      )
+    )
+  )
+)
+;; Determina (layName sc polyBox rectBox) desde la pestana activa o memoria
+(defun AS:resolve-active-sector (/ curTab targetLay vps vpMain edM sc
+                                   polyLay rectLay pBox rBox polyUsed)
+  (setq curTab (getvar "CTAB")
+        targetLay nil sc nil pBox nil rBox nil polyUsed nil)
+  (if (/= (strcase curTab) "MODEL")
+    (setq targetLay curTab)
+    (if (and *AS_LAST_LAYOUT* (AS:layout-exists-p *AS_LAST_LAYOUT*))
+      (setq targetLay *AS_LAST_LAYOUT*)
+    )
+  )
+  (if targetLay
+    (progn
+      (setq vps (AS:find-vps targetLay)
+            vpMain (nth 0 vps))
+      (if vpMain
+        (progn
+          (setq edM (entget vpMain))
+          (if (and (cdr (assoc 41 edM)) (> (cdr (assoc 41 edM)) 0.0) (cdr (assoc 45 edM)))
+            (setq sc (/ (* (cdr (assoc 45 edM)) 1000.0) (cdr (assoc 41 edM))))
+          )
+        )
+      )
+      ;; Buscar primero capas especificas del layout (GENERAR_LAYOUTS), luego temporales (PROBAR_SECTOR)
+      (setq polyLay (strcat "AUTO_SEC_" targetLay "_POLY")
+            rectLay (strcat "AUTO_SEC_" targetLay "_CUADRO")
+            pBox (AS:layer-poly-bbox polyLay)
+            rBox (AS:layer-poly-bbox rectLay))
+      (if pBox (setq polyUsed polyLay))
+      (if (null pBox)
+        (progn
+          (setq pBox (AS:layer-poly-bbox *CAPA_POLY2D*))
+          (if pBox (setq polyUsed *CAPA_POLY2D*))
+        )
+      )
+      (if (null rBox) (setq rBox (AS:layer-poly-bbox *CAPA_CUADRO_GUIA*)))
+    )
+  )
+  (if (null sc)   (setq sc *AS_LAST_SCALE*))
+  (if (null pBox) (setq pBox *AS_LAST_POLYBOX*))
+  (if (null rBox) (setq rBox *AS_LAST_RECTBOX*))
+  (list targetLay sc pBox rBox polyUsed)
+)
+
+
+;; =====================================================================
+;; COMANDO 0: MARCAR_CUADRO_TABLA (1 sola vez en la plantilla)
+;; =====================================================================
+
+(defun c:MARCAR_CUADRO_TABLA (/ *error* oldErr oldCmd oldOsm oldLay oldCtab
+                                ssOld i n p1 p2 newVp ed w h)
+  (setq oldErr  *error*
+        oldCmd  (getvar "CMDECHO")
+        oldOsm  (getvar "OSMODE")
+        oldLay  (getvar "CLAYER")
+        oldCtab (getvar "CTAB"))
+
+  (defun *error* (msg)
+    (setvar "OSMODE" oldOsm)
+    (setvar "CMDECHO" oldCmd)
+    (if (and oldLay (tblsearch "LAYER" oldLay)) (setvar "CLAYER" oldLay))
+    (setq *error* oldErr)
+    (if (and msg (not (wcmatch (strcase msg) "*CANCEL*,*QUIT*")))
+      (princ (strcat "\nError en MARCAR_CUADRO_TABLA: " msg))
+    )
+    (princ)
+  )
+
+  (if (not (AS:layout-exists-p *LAYOUT_BASE*))
+    (princ (strcat "\nERROR: No existe el layout plantilla '" *LAYOUT_BASE* "'."))
+    (progn
+      (setvar "CMDECHO" 0)
+      (setvar "CTAB" *LAYOUT_BASE*)
+      (command "_.PSPACE")
+      (command "_.ZOOM" "_E")
+      (AS:ensure-layer-ex *CAPA_VP_TABLA* *CUADRO_COLOR_ACI* nil 0)
+      (princ (strcat "\n[MARCAR_CUADRO_TABLA] Plantilla activa: " *LAYOUT_BASE*))
+      (princ "\nHaz 2 clics marcando el espacio donde ira el Cuadro de Datos Tecnicos:")
+      (setq p1 (getpoint "\nEsquina 1 del cuadro de tabla: "))
+      (if p1
+        (progn
+          (setq p2 (getcorner p1 "\nEsquina opuesta del cuadro de tabla: "))
+          (if p2
+            (progn
+              (setq ssOld (ssget "_X" (list '(0 . "VIEWPORT")
+                                            (cons 8 *CAPA_VP_TABLA*)
+                                            (cons 410 *LAYOUT_BASE*))))
+              (if ssOld
+                (progn
+                  (setq i 0 n (sslength ssOld))
+                  (while (< i n)
+                    (entdel (ssname ssOld i))
+                    (setq i (1+ i))
+                  )
+                )
+              )
+              (setvar "CLAYER" *CAPA_VP_TABLA*)
+              (setvar "OSMODE" 0)
+              (command "_.MVIEW" p1 p2)
+              (setq newVp (entlast))
+              (if (and newVp (= (cdr (assoc 0 (entget newVp))) "VIEWPORT"))
+                (progn
+                  (setq ed (entget newVp)
+                        w  (cdr (assoc 40 ed))
+                        h  (cdr (assoc 41 ed)))
+                  (princ (strcat "\n[OK] Viewport de tabla creado en '" *LAYOUT_BASE*
+                                 "' (capa " *CAPA_VP_TABLA* ", no imprimible)."
+                                 "\nTamano: " (rtos w 2 1) " x " (rtos h 2 1) " mm."
+                                 "\nAhora guarda el DWG o corre PROBAR_SECTOR."))
+                )
+                (princ "\n[ERROR] No se pudo crear el viewport de tabla.")
+              )
+            )
+          )
+        )
+      )
+    )
+  )
+  (setvar "OSMODE" oldOsm)
+  (setvar "CMDECHO" oldCmd)
+  (if (and oldLay (tblsearch "LAYER" oldLay)) (setvar "CLAYER" oldLay))
+  (setq *error* oldErr)
+  (princ)
+)
+
+
+;; =====================================================================
+;; COMANDO 1: PROBAR_SECTOR (PRUEBA RAPIDA DE 1 SOLO SECTOR)
+;; =====================================================================
+
+(defun c:PROBAR_SECTOR (/ *error* oldErr oldCmd oldOsm oldCtab
+                          csvPath rows idxNum targetRec inp
+                          labelIdx polys code newLay res ppOK)
+  (setq oldErr *error*
+        oldCmd (getvar "CMDECHO")
+        oldOsm (getvar "OSMODE")
+        oldCtab (getvar "CTAB"))
+
+  (defun *error* (msg)
+    (setvar "OSMODE" oldOsm)
+    (setvar "CMDECHO" oldCmd)
+    (setq *error* oldErr)
+    (if (and msg (not (wcmatch (strcase msg) "*CANCEL*,*QUIT*")))
+      (princ (strcat "\nError en PROBAR_SECTOR: " msg))
+    )
+    (princ)
+  )
+
+  (if (not (AS:layout-exists-p *LAYOUT_BASE*))
+    (princ (strcat "\nERROR: No existe el layout plantilla '" *LAYOUT_BASE* "' en este dibujo."))
+    (progn
+      (setq csvPath (AS:get-csv-path))
+      (if (null csvPath)
+        (princ "\nCancelado: no se selecciono el CSV.")
+        (progn
+          (setq rows (AS:read-csv csvPath))
+          (princ (strcat "\nCSV cargado: " (itoa (length rows)) " sectores."))
+          (setq inp (getstring T "\nIngresa numero de fila (1-101) o CODIGO exacto [Enter = fila 2]: "))
+          (setq inp (AS:trim inp))
+          (if (= inp "") (setq inp "2"))
+          (setq targetRec nil)
+          (if (and (AS:digits-only-p inp) (> (atoi inp) 0))
+            (progn
+              (setq idxNum (1- (atoi inp)))
+              (if (and (>= idxNum 0) (< idxNum (length rows)))
+                (setq targetRec (nth idxNum rows))
+              )
+            )
+            (foreach r rows
+              (if (= (strcase (cdr (assoc "CODIGO" r))) (strcase inp))
+                (setq targetRec r)
+              )
+            )
+          )
+          (if (null targetRec)
+            (princ "\nNo se encontro ese sector en el CSV.")
+            (progn
+              (setvar "CMDECHO" 0)
+              (setvar "OSMODE" 0)
+              (princ "\nIndexando etiquetas y poligonos del Modelo...")
+              (setq labelIdx (AS:index-labels)
+                    polys (AS:index-polys)
+                    code (cdr (assoc "CODIGO" targetRec))
+                    newLay code
+                    *AS_LAST_VERT_LAYER* (strcat "AUTO_SEC_" code "_ANOT_VERT")
+                    *AS_LAST_DIST_LAYER* (strcat "AUTO_SEC_" code "_ANOT_DIST")
+                    *AS_LAST_TABLE_LAYER* (strcat "AUTO_SEC_" code "_ANOT_TABLA")
+                    *AS_LAST_GRID_LAYER* (strcat "AUTO_SEC_" code "_GRILLA"))
+              (AS:ensure-layer-ex *AS_LAST_VERT_LAYER* 7 nil 1)
+              (AS:ensure-layer-ex *AS_LAST_DIST_LAYER* 7 nil 1)
+              (AS:ensure-layer-ex *AS_LAST_TABLE_LAYER* 7 nil 1)
+              (AS:ensure-layer-ex *AS_LAST_GRID_LAYER* 8 nil 1)
+              (if (not (AS:layout-exists-p newLay))
+                (command "_.LAYOUT" "_C" *LAYOUT_BASE* newLay)
+              )
+              (setq res (AS:apply-sector-to-layout
+                          newLay targetRec labelIdx polys
+                          *CAPA_POLY2D* *CAPA_HATCH* *CAPA_VERTICES* *CAPA_CUADRO_GUIA* T))
+              (if res
+                (progn
+                  (princ (strcat "\nLISTO! Layout '" newLay "' generado a escala 1/"
+                                 (AS:fmt-scale (nth 0 res)) " [" (nth 1 res) "]."
+                                 "\nPolilinea 2D verde en " *CAPA_POLY2D*
+                                 " | Hatch gris #939598 en " *CAPA_HATCH*
+                                 " | Cuadro guia en " *CAPA_CUADRO_GUIA* "."))
+                  (setq ppOK (AS:generate-custom-fullpp code (nth 0 res)
+                                                       *CAPA_POLY2D* *CAPA_HATCH* *CAPA_VERTICES*
+                                                       *AS_LAST_RECTBOX* *CAPA_CUADRO_GUIA*))
+                  (if ppOK
+                    (AS:print-fullpp-guide code (nth 0 res) (nth 2 res))
+                    (princ "\n[PROBAR_SECTOR] FULLPP no quedo verificado. No exportes este PDF ni ejecutes AUTO_TODO aun.")
+                  )
+                )
+                (princ (strcat "\nAVISO: El codigo '" code "' no existe en la capa " *CAPA_ETIQUETAS* "."))
+              )
+            )
+          )
+        )
+      )
+    )
+  )
+  (setvar "OSMODE" oldOsm)
+  (setvar "CMDECHO" oldCmd)
+  (setq *error* oldErr)
+  (princ)
+)
+
+
+;; =====================================================================
+;; COMANDO 2: IR_FULLPP (Salta a Modelo centrado en lote + cuadro guia)
+;; =====================================================================
+
+(defun c:IR_FULLPP (/ *error* oldErr oldCmd info targetLay sc pBox rBox
+                      x1 y1 x2 y2 pad)
+  (setq oldErr *error*
+        oldCmd (getvar "CMDECHO"))
+
+  (defun *error* (msg)
+    (setvar "CMDECHO" oldCmd)
+    (setq *error* oldErr)
+    (if (and msg (not (wcmatch (strcase msg) "*CANCEL*,*QUIT*")))
+      (princ (strcat "\nError en IR_FULLPP: " msg))
+    )
+    (princ)
+  )
+
+  (setvar "CMDECHO" 0)
+  (setq info (AS:resolve-active-sector)
+        targetLay (nth 0 info)
+        sc        (nth 1 info)
+        pBox      (nth 2 info)
+        rBox      (nth 3 info))
+
+  (cond
+    ((and pBox rBox)
+      (setq x1 (min (nth 0 pBox) (nth 0 rBox))
+            y1 (min (nth 1 pBox) (nth 1 rBox))
+            x2 (max (nth 2 pBox) (nth 2 rBox))
+            y2 (max (nth 3 pBox) (nth 3 rBox)))
+    )
+    (pBox
+      (setq x1 (nth 0 pBox) y1 (nth 1 pBox) x2 (nth 2 pBox) y2 (nth 3 pBox))
+    )
+    (T (setq x1 nil))
+  )
+
+  (if (null x1)
+    (princ "\n[AVISO] Primero ejecuta PROBAR_SECTOR o parate en un layout generado.")
+    (progn
+      ;; Recordar el layout activo para que AJUSTAR_FULLPP sepa a donde volver
+      (if targetLay (setq *AS_LAST_LAYOUT* targetLay))
+      (if sc        (setq *AS_LAST_SCALE* sc))
+      (if pBox      (setq *AS_LAST_POLYBOX* pBox))
+      (if rBox      (setq *AS_LAST_RECTBOX* rBox))
+
+      (setq pad (max 2.0 (* 0.12 (max (- x2 x1) (- y2 y1)))))
+      (setvar "CTAB" "Model")
+      (command "_.ZOOM" "_W" (list (- x1 pad) (- y1 pad) 0.0)
+                             (list (+ x2 pad) (+ y2 pad) 0.0))
+      (princ (strcat "\n[IR_FULLPP] Centrado en Modelo"
+                     (if targetLay (strcat " (Sector " targetLay ")") "")
+                     ": poligono verde + rectangulo guia cian."))
+      (princ "\n  -> Ejecuta FULLPP ahora seleccionando el rectangulo cian y el poligono verde.")
+      (if sc
+        (princ (strcat "\n  -> Escala 1/" (AS:fmt-scale sc)
+                       " | Alturas ref. Modelo: 1.8mm=" (rtos (* 1.8 (/ sc 1000.0)) 2 2)
+                       " | 1.5mm=" (rtos (* 1.5 (/ sc 1000.0)) 2 2)))
+      )
+      (princ "\n  -> Al terminar FULLPP, corre AJUSTAR_FULLPP para corregir alturas y encajar la tabla.")
+    )
+  )
+  (setvar "CMDECHO" oldCmd)
+  (setq *error* oldErr)
+  (princ)
+)
+
+
+;; =====================================================================
+;; UTILIDADES v7: textos (escalado hacia vertice/lado), color negro, zoom anclado
+;; =====================================================================
+
+;; Elimina codigos internos de color \C...; y \c...; dentro de MTEXT
+(defun AS:strip-mtext-color (s / i n out ch next j found)
+  (if (not (and s (= (type s) 'STR)))
+    ""
+    (progn
+      (setq i 1 n (strlen s) out "")
+      (while (<= i n)
+        (setq ch (substr s i 1))
+        (if (and (= ch "\\") (< i n))
+          (progn
+            (setq next (substr s (1+ i) 1))
+            (cond
+              ((= next "\\")
+                (setq out (strcat out "\\\\")
+                      i (+ i 2))
+              )
+              ((or (= next "C") (= next "c"))
+                (setq j (+ i 2) found nil)
+                (while (and (<= j n) (null found))
+                  (if (= (substr s j 1) ";")
+                    (setq found j)
+                    (setq j (1+ j))
+                  )
+                )
+                (if found
+                  (setq i (1+ found))
+                  (setq out (strcat out ch) i (1+ i))
+                )
+              )
+              (T
+                (setq out (strcat out ch next)
+                      i (+ i 2))
+              )
+            )
+          )
+          (setq out (strcat out ch)
+                i (1+ i))
+        )
+      )
+      out
+    )
+  )
+)
+
+;; Devuelve la lista DXF con color NEGRO (ACI 7 + color verdadero RGB 0,0,0)
+(defun AS:black-ed (ed / out p done)
+  (setq out nil done nil)
+  (foreach p ed
+    (if (not (member (car p) '(62 420 430)))
+      (progn
+        (setq out (cons p out))
+        (if (and (= (car p) 8) (not done))
+          (setq out (cons (cons 420 0) (cons (cons 62 7) out))
+                done T)
+        )
+      )
+    )
+  )
+  (if (not done)
+    (setq out (cons (cons 420 0) (cons (cons 62 7) out)))
+  )
+  (reverse out)
+)
+
+;; Pone en negro un TEXT, MTEXT o INSERT con atributos. Devuelve nro de textos tocados.
+(defun AS:blacken-ent (en lw / ed typ cnt sub subEd oldStr newStr)
+  (setq ed (entget en)
+        typ (cdr (assoc 0 ed))
+        cnt 0)
+  (cond
+    ((= typ "TEXT")
+      (entmod (AS:style-ed ed lw))
+      (entupd en)
+      (setq cnt 1)
+    )
+    ((= typ "MTEXT")
+      (setq oldStr (AS:text-full ed)
+            newStr (AS:strip-mtext-color oldStr))
+      (if (/= oldStr newStr) (AS:set-mtext-str en newStr))
+      (entmod (AS:style-ed (entget en) lw))
+      (entupd en)
+      (setq cnt 1)
+    )
+    ((and (= typ "INSERT") (= (cdr (assoc 66 ed)) 1))
+      (setq sub (entnext en))
+      (while (and sub (/= (cdr (assoc 0 (setq subEd (entget sub)))) "SEQEND"))
+        (if (= (cdr (assoc 0 subEd)) "ATTRIB")
+          (progn
+            (entmod (AS:style-ed subEd lw))
+            (setq cnt (1+ cnt))
+          )
+        )
+        (setq sub (entnext sub))
+      )
+      (entupd en)
+    )
+  )
+  cnt
+)
+
+;; ---------- Geometria sobre la poligonal verde ----------
+
+;; Lista de listas de vertices (x y) de las LWPOLYLINE de una capa en Modelo
+(defun AS:layer-ptlists (layName / ss i n out pts)
+  (setq out nil
+        ss (ssget "_X" (list '(0 . "LWPOLYLINE") (cons 8 layName) '(410 . "Model"))))
+  (if ss
+    (progn
+      (setq i 0 n (sslength ss))
+      (while (< i n)
+        (setq pts (AS:poly-pts (ssname ss i)))
+        (if (and pts (>= (length pts) 3))
+          (setq out (cons pts out))
+        )
+        (setq i (1+ i))
+      )
+    )
+  )
+  out
+)
+
+(defun AS:nearest-vertex (p ptLists / best bestD d q pts)
+  (setq best nil bestD 1e99)
+  (foreach pts ptLists
+    (foreach q pts
+      (setq d (AS:dist2d p q))
+      (if (< d bestD) (setq bestD d best q))
+    )
+  )
+  best
+)
+
+;; Distancia de p al segmento a-b y parametro tt (0..1 dentro del segmento)
+(defun AS:seg-dist (p a b / dx dy l2 tt qx qy)
+  (setq dx (- (car b) (car a))
+        dy (- (cadr b) (cadr a))
+        l2 (+ (* dx dx) (* dy dy)))
+  (if (< l2 1e-12)
+    (setq tt 0.0)
+    (setq tt (/ (+ (* (- (car p) (car a)) dx) (* (- (cadr p) (cadr a)) dy)) l2))
+  )
+  (setq qx (+ (car a) (* (max 0.0 (min 1.0 tt)) dx))
+        qy (+ (cadr a) (* (max 0.0 (min 1.0 tt)) dy)))
+  (list (sqrt (+ (expt (- (car p) qx) 2) (expt (- (cadr p) qy) 2))) tt)
+)
+
+;; Segmento mas cercano a p: (a b tt)  (incluye el lado de cierre ultimo->primero)
+(defun AS:nearest-seg (p ptLists / best bestD pts a b r)
+  (setq best nil bestD 1e99)
+  (foreach pts ptLists
+    (setq a (last pts))
+    (foreach b pts
+      (if (> (AS:dist2d a b) 1e-9)
+        (progn
+          (setq r (AS:seg-dist p a b))
+          (if (< (car r) bestD)
+            (setq bestD (car r) best (list a b (cadr r)))
+          )
+        )
+      )
+      (setq a b)
+    )
+  )
+  best
+)
+
+(defun AS:side-mid (p ptLists / s)
+  (setq s (AS:nearest-seg p ptLists))
+  (if s
+    (list (* 0.5 (+ (car (car s)) (car (cadr s))))
+          (* 0.5 (+ (cadr (car s)) (cadr (cadr s)))))
+    nil
+  )
+)
+
+;; Ancla de un texto de DISTANCIA: punto medio del lado (o pie de perpendicular si el
+;; texto esta claramente desplazado a lo largo del lado)
+(defun AS:side-anchor (p ptLists / s a b tt)
+  (setq s (AS:nearest-seg p ptLists))
+  (if s
+    (progn
+      (setq a (car s) b (cadr s) tt (caddr s))
+      (if (<= (abs (- tt 0.5)) 0.25)
+        (list (* 0.5 (+ (car a) (car b))) (* 0.5 (+ (cadr a) (cadr b))))
+        (progn
+          (setq tt (max 0.0 (min 1.0 tt)))
+          (list (+ (car a) (* tt (- (car b) (car a))))
+                (+ (cadr a) (* tt (- (cadr b) (cadr a)))))
+        )
+      )
+    )
+    nil
+  )
+)
+
+;; Punto respecto al cual se reescala cada texto segun su capa
+(defun AS:anchor-for-text (p lay ptLists / v m)
+  (cond
+    ((= lay "VERTICES") (AS:nearest-vertex p ptLists))
+    ((= lay "DISTANCIA") (AS:side-anchor p ptLists))
+    (T
+      ;; ANGULOS: lo mas cercano entre el vertice y el punto medio del lado
+      (setq v (AS:nearest-vertex p ptLists)
+            m (AS:side-mid p ptLists))
+      (cond
+        ((and v m) (if (<= (AS:dist2d p v) (AS:dist2d p m)) v m))
+        (v v)
+        (T m)
+      )
+    )
+  )
+)
+
+(defun AS:scale-pt (p anc k)
+  (append (list (+ (car anc) (* k (- (car p) (car anc))))
+                (+ (cadr anc) (* k (- (cadr p) (cadr anc)))))
+          (if (cddr p) (list (caddr p)) nil))
+)
+
+;; T si el TEXT/ATTRIB tiene justificacion distinta de izquierda-linea base (usa grupo 11)
+(defun AS:text-justified-p (ed / typ h v)
+  (setq typ (cdr (assoc 0 ed))
+        h (if (assoc 72 ed) (cdr (assoc 72 ed)) 0)
+        v (cond
+            ((= typ "ATTRIB") (if (assoc 74 ed) (cdr (assoc 74 ed)) 0))
+            ((= typ "TEXT")   (if (assoc 73 ed) (cdr (assoc 73 ed)) 0))
+            (T 0)))
+  (and (member typ '("TEXT" "ATTRIB"))
+       (or (/= h 0) (/= v 0))
+       (assoc 11 ed)
+       T)
+)
+
+;; Punto de posicion real del texto (alineacion si esta justificado, insercion si no)
+(defun AS:text-anchor-pt (ed)
+  (if (AS:text-justified-p ed)
+    (cdr (assoc 11 ed))
+    (cdr (assoc 10 ed))
+  )
+)
+
+;; Reescala un TEXT / MTEXT / ATTRIB: altura nueva + posicion acercada a su ancla.
+;; Devuelve: 0 = ignorado (lejos de la poligonal), 1 = solo altura, 2 = altura y posicion
+(defun AS:fit-text-ent (en newH lay ptLists doBlack / ed typ oldH k pt anc newStr moved)
+  (setq ed (entget en)
+        typ (cdr (assoc 0 ed))
+        oldH (cdr (assoc 40 ed))
+        k (if (and oldH (> oldH 1e-9)) (/ newH oldH) 1.0)
+        anc nil
+        moved nil)
+  (if (and ptLists *FULLPP_REESCALAR_POS*)
+    (progn
+      (setq pt (AS:text-anchor-pt ed)
+            anc (if pt (AS:anchor-for-text pt lay ptLists) nil))
+      (if (and anc
+               (> (AS:dist2d pt anc)
+                  (* *FULLPP_RADIO_MAX* (max (if oldH oldH 0.0) newH))))
+        (setq anc 'SKIP)
+      )
+    )
+  )
+  (if (eq anc 'SKIP)
+    0
+    (progn
+      (if (= typ "MTEXT")
+        (progn
+          (setq newStr (AS:strip-mtext-height (AS:text-full ed)))
+          (if doBlack (setq newStr (AS:strip-mtext-color newStr)))
+          (AS:set-mtext-str en newStr)
+          (setq ed (entget en))
+        )
+      )
+      (setq ed (AS:set-dxf ed 40 newH))
+      (if (and anc (> (abs (- k 1.0)) 1e-6))
+        (progn
+          (if (assoc 10 ed)
+            (setq ed (AS:set-dxf ed 10 (AS:scale-pt (cdr (assoc 10 ed)) anc k))))
+          (if (AS:text-justified-p ed)
+            (setq ed (AS:set-dxf ed 11 (AS:scale-pt (cdr (assoc 11 ed)) anc k))))
+          (if (and (= typ "MTEXT") (assoc 41 ed) (> (cdr (assoc 41 ed)) 0.0))
+            (setq ed (AS:set-dxf ed 41 (* k (cdr (assoc 41 ed))))))
+          (setq moved T)
+        )
+      )
+      (if doBlack (setq ed (AS:black-ed ed)))
+      (if *TEXTO_LW* (setq ed (AS:lw-ed ed *TEXTO_LW*)))
+      (entmod ed)
+      (if (/= typ "ATTRIB") (entupd en))
+      (if moved 2 1)
+    )
+  )
+)
+
+;; ---------- Textos de DISTANCIA: colocacion exacta sobre su lado ----------
+
+;; Lista de segmentos (a b) de todas las poligonales (incluye el lado de cierre)
+(defun AS:all-segs (ptLists / out pts a b)
+  (setq out nil)
+  (foreach pts ptLists
+    (setq a (last pts))
+    (foreach b pts
+      (if (> (AS:dist2d a b) 1e-9) (setq out (cons (list a b) out)))
+      (setq a b)
+    )
+  )
+  (reverse out)
+)
+
+;; Ultimo numero que aparece en un texto: (valor decimales) o nil.  "1.40" -> (1.4 2)
+(defun AS:parse-num (s / i n ch run dot dec last)
+  (setq i 1 n (strlen s) run "" dot nil dec 0 last nil)
+  (while (<= i n)
+    (setq ch (substr s i 1))
+    (cond
+      ((and (>= (ascii ch) 48) (<= (ascii ch) 57))
+        (setq run (strcat run ch))
+        (if dot (setq dec (1+ dec)))
+      )
+      ((and (or (= ch ".") (= ch ",")) (> (strlen run) 0) (null dot))
+        (setq dot T run (strcat run "."))
+      )
+      ((> (strlen run) 0)
+        (setq last (list (atof run) dec) run "" dot nil dec 0)
+      )
+    )
+    (setq i (1+ i))
+  )
+  (if (> (strlen run) 0) (setq last (list (atof run) dec)))
+  last
+)
+
+;; Punto dentro de las poligonales (regla par-impar)
+(defun AS:pt-in-polys (p ptLists / cnt pts a b px py)
+  (setq cnt 0 px (car p) py (cadr p))
+  (foreach pts ptLists
+    (setq a (last pts))
+    (foreach b pts
+      (if (and (/= (> (cadr a) py) (> (cadr b) py))
+               (< px (+ (car a)
+                        (* (- py (cadr a))
+                           (/ (- (car b) (car a)) (- (cadr b) (cadr a)))))))
+        (setq cnt (1+ cnt))
+      )
+      (setq a b)
+    )
+  )
+  (= (rem cnt 2) 1)
+)
+
+;; Busca el lado al que pertenece un texto de distancia.
+;; Prioridad: 1) longitud del lado = valor del texto, 2) paralelo a la rotacion del texto,
+;; 3) lado aun sin texto asignado, 4) el mas cercano.  Devuelve (segmento longitudOK) o nil
+(defun AS:match-dist-seg (val dec rot p segs / tol best bestKey sg a b len ang diff cls key)
+  (setq tol (+ (* 0.5 (expt 10.0 (- dec))) 1e-4)
+        best nil
+        bestKey 1e99)
+  (foreach sg segs
+    (setq a (car sg)
+          b (cadr sg)
+          len (AS:dist2d a b)
+          ang (atan (- (cadr b) (cadr a)) (- (car b) (car a)))
+          diff (rem (abs (- ang rot)) pi)
+          diff (min diff (- pi diff))
+          cls 0)
+    (if (> (abs (- len val)) tol) (setq cls (+ cls 4)))
+    (if (> diff 0.15) (setq cls (+ cls 2)))
+    (if (member sg *AS_DISTUSED*) (setq cls (+ cls 1)))
+    (setq key (+ (* cls 1e7) (car (AS:seg-dist p a b))))
+    (if (< key bestKey) (setq bestKey key best sg))
+  )
+  (if best
+    (list best (< bestKey 4e7))
+    nil
+  )
+)
+
+;; Coloca un TEXT/ATTRIB de DISTANCIA: centrado en el punto medio de su lado, alineado con
+;; el lado (legible), a una distancia fija FUERA (o DENTRO) de la poligonal.
+;; Devuelve 0 = ignorado, 1/2 = procesado
+(defun AS:place-dist-text (en newH ptLists doBlack
+                           / ed typ str num rot pt segs ns lim dist r sg a b
+                             dx dy len ang rd ux uy nx ny mx my eps inside flip d z pos)
+  (setq ed (entget en)
+        typ (cdr (assoc 0 ed))
+        str (cdr (assoc 1 ed))
+        num (if str (AS:parse-num str) nil)
+        segs (AS:all-segs ptLists))
+  (cond
+    ((or (null num) (null segs))
+      (AS:fit-text-ent en newH "DISTANCIA" ptLists doBlack)
+    )
+    (T
+      (setq rot  (if (assoc 50 ed) (cdr (assoc 50 ed)) 0.0)
+            pt   (AS:text-anchor-pt ed)
+            ns   (AS:nearest-seg pt ptLists)
+            lim  (* *FULLPP_RADIO_MAX* (max newH (if (cdr (assoc 40 ed)) (cdr (assoc 40 ed)) 0.0)))
+            dist (if ns (car (AS:seg-dist pt (car ns) (cadr ns))) 1e99))
+      (if (> dist lim)
+        0
+        (progn
+          (setq r (AS:match-dist-seg (car num) (cadr num) rot pt segs))
+          (if (or (null r) (null (cadr r)))
+            ;; Sin lado cuya longitud coincida: comportamiento anterior
+            (AS:fit-text-ent en newH "DISTANCIA" ptLists doBlack)
+            (progn
+              (setq sg  (car r)
+                    a   (car sg)
+                    b   (cadr sg)
+                    dx  (- (car b) (car a))
+                    dy  (- (cadr b) (cadr a))
+                    len (sqrt (+ (* dx dx) (* dy dy)))
+                    ang (atan dy dx)
+                    rd  ang
+                    ux  (/ dx len)
+                    uy  (/ dy len)
+                    nx  (- uy)
+                    ny  ux
+                    mx  (* 0.5 (+ (car a) (car b)))
+                    my  (* 0.5 (+ (cadr a) (cadr b)))
+                    eps (* 0.05 newH))
+              ;; texto legible (nunca de cabeza)
+              (if (> rd (/ pi 2.0)) (setq rd (- rd pi)))
+              (if (<= rd (- (/ pi 2.0))) (setq rd (+ rd pi)))
+              ;; lado de la poligonal hacia donde va el texto
+              (setq inside (AS:pt-in-polys (list (+ mx (* nx eps)) (+ my (* ny eps))) ptLists)
+                    flip   (if (= (strcase *DIST_LADO*) "DENTRO") (not inside) inside))
+              (if flip (setq nx (- nx) ny (- ny)))
+              (setq d   (* *DIST_OFFSET_H* newH)
+                    z   (if (and (assoc 10 ed) (caddr (cdr (assoc 10 ed)))) (caddr (cdr (assoc 10 ed))) 0.0)
+                    pos (list (+ mx (* nx d)) (+ my (* ny d)) z))
+              (setq ed (AS:set-dxf ed 40 newH)
+                    ed (AS:set-dxf ed 50 rd)
+                    ed (AS:set-dxf ed 72 1)
+                    ed (AS:set-dxf ed (if (= typ "ATTRIB") 74 73) 2)
+                    ed (AS:set-dxf ed 10 pos)
+                    ed (AS:set-dxf ed 11 pos))
+              (if doBlack (setq ed (AS:black-ed ed)))
+              (if *TEXTO_LW* (setq ed (AS:lw-ed ed *TEXTO_LW*)))
+              (entmod ed)
+              (if (/= typ "ATTRIB") (entupd en))
+              (setq *AS_DISTUSED* (cons sg *AS_DISTUSED*))
+              2
+            )
+          )
+        )
+      )
+    )
+  )
+)
+
+;; Selecciona el metodo de ajuste segun la capa
+(defun AS:fit-any (en newH lay ptLists doBlack / typ)
+  (setq typ (cdr (assoc 0 (entget en))))
+  (if (and (= lay "DISTANCIA") ptLists *FULLPP_REESCALAR_POS* (member typ '("TEXT" "ATTRIB")))
+    (AS:place-dist-text en newH ptLists doBlack)
+    (AS:fit-text-ent en newH lay ptLists doBlack)
+  )
+)
+
+;; =====================================================================
+;; UTILIDADES v7b: lineweight fino, tabla (escaneo/encaje), grilla, PDFs individuales
+;; =====================================================================
+
+;; Pone el lineweight (centesimas de mm) en la lista DXF de una entidad
+(defun AS:lw-ed (ed lw / out p done)
+  (setq out nil done nil)
+  (foreach p ed
+    (if (/= (car p) 370)
+      (progn
+        (setq out (cons p out))
+        (if (and (= (car p) 8) (not done))
+          (setq out (cons (cons 370 lw) out) done T)
+        )
+      )
+    )
+  )
+  (if (not done) (setq out (cons (cons 370 lw) out)))
+  (reverse out)
+)
+
+;; Negro + lineweight fino (si lw es nil solo negro)
+(defun AS:style-ed (ed lw)
+  (if lw
+    (AS:lw-ed (AS:black-ed ed) lw)
+    (AS:black-ed ed)
+  )
+)
+
+;; Entidades de Modelo en las capas indicadas ("A,B,C"): todas, o solo las de ssNew si se da
+(defun AS:fullpp-ss (ssNew layers / out i n en lay)
+  (if (null ssNew)
+    (ssget "_X" (list (cons 8 layers) '(410 . "Model")))
+    (progn
+      (setq out nil i 0 n (sslength ssNew))
+      (while (< i n)
+        (setq en (ssname ssNew i)
+              lay (strcase (cdr (assoc 8 (entget en)))))
+        (if (wcmatch lay (strcase layers))
+          (if out (ssadd en out) (setq out (ssadd en)))
+        )
+        (setq i (1+ i))
+      )
+      out
+    )
+  )
+)
+
+;; Escanea DATOS_TECNICOS cerca del rectangulo guia rBox.
+;; Devuelve (minX minY maxX maxY nEntidades nTablasAutoCAD nTextosEstilizados)
+;; doStyle = T -> ademas pasa los textos a negro y con lineweight fino
+(defun AS:scan-table (rBox doStyle ssOpt / rx1 ry1 rx2 ry2 rMargin tx1 ty1 tx2 ty2
+                                     ss i n en b cx cy
+                                     tMinX tMinY tMaxX tMaxY tCnt cntTbl cntSty)
+  (setq tMinX nil tMinY nil tMaxX nil tMaxY nil tCnt 0 cntTbl 0 cntSty 0)
+  (if rBox
+    (progn
+      (setq rx1 (nth 0 rBox) ry1 (nth 1 rBox) rx2 (nth 2 rBox) ry2 (nth 3 rBox)
+            rMargin (max 25.0 (* 1.5 (max (- rx2 rx1) (- ry2 ry1))))
+            tx1 (- rx1 rMargin) ty1 (- ry1 rMargin)
+            tx2 (+ rx2 rMargin) ty2 (+ ry2 rMargin))
+      (setq ss (AS:fullpp-ss ssOpt "DATOS_TECNICOS"))
+      (if ss
+        (progn
+          (setq i 0 n (sslength ss))
+          (while (< i n)
+            (setq en (ssname ss i)
+                  b  (AS:ent-bbox en))
+            (if b
+              (progn
+                (setq cx (* 0.5 (+ (nth 0 b) (nth 2 b)))
+                      cy (* 0.5 (+ (nth 1 b) (nth 3 b))))
+                (if (and (>= cx tx1) (<= cx tx2) (>= cy ty1) (<= cy ty2))
+                  (progn
+                    (setq tCnt (1+ tCnt))
+                    (if (= (cdr (assoc 0 (entget en))) "ACAD_TABLE")
+                      (setq cntTbl (1+ cntTbl))
+                    )
+                    (if doStyle
+                      (setq cntSty (+ cntSty (AS:blacken-ent en *TEXTO_LW*)))
+                    )
+                    (if (null tMinX)
+                      (setq tMinX (nth 0 b) tMinY (nth 1 b) tMaxX (nth 2 b) tMaxY (nth 3 b))
+                      (progn
+                        (if (< (nth 0 b) tMinX) (setq tMinX (nth 0 b)))
+                        (if (< (nth 1 b) tMinY) (setq tMinY (nth 1 b)))
+                        (if (> (nth 2 b) tMaxX) (setq tMaxX (nth 2 b)))
+                        (if (> (nth 3 b) tMaxY) (setq tMaxY (nth 3 b)))
+                      )
+                    )
+                  )
+                )
+              )
+            )
+            (setq i (1+ i))
+          )
+        )
+      )
+    )
+  )
+  (list tMinX tMinY tMaxX tMaxY tCnt cntTbl cntSty)
+)
+
+;; Encaja vpTabla a la tabla escaneada (esquina superior pegada al cuadro).
+;; Debe llamarse con el layout activo. Devuelve T si encajo.
+(defun AS:fit-table-vp (vpTabla ti / padX padY)
+  (if (and vpTabla ti (nth 0 ti)
+           (> (- (nth 2 ti) (nth 0 ti)) 0.01)
+           (> (- (nth 3 ti) (nth 1 ti)) 0.01))
+    (progn
+      (setq padX (* 0.02 (- (nth 2 ti) (nth 0 ti)))
+            padY (* 0.02 (- (nth 3 ti) (nth 1 ti))))
+      (AS:set-vp-window vpTabla
+        (nth 0 ti) (- (nth 1 ti) padY) (+ (nth 2 ti) padX) (nth 3 ti)
+        *BLOQUEAR_VP_TABLA*)
+      (AS:set-vp-only-layers vpTabla (AS:build-keep-layers-table nil))
+      T
+    )
+    nil
+  )
+)
+
+;; ---------- GRILLA DE COORDENADAS (Espacio Papel, sobre vpMain) ----------
+
+;; Intervalo "redondo" (m) mas cercano al deseado
+(defun AS:nice-interval (raw / lst best bestD n d)
+  (setq lst '(5.0 10.0 20.0 25.0 50.0 100.0 200.0 250.0 500.0 1000.0 2000.0 2500.0 5000.0 10000.0)
+        best 100.0
+        bestD 1e99)
+  (if (> raw 1e-9)
+    (foreach n lst
+      (setq d (abs (log (/ n raw))))
+      (if (< d bestD) (setq bestD d best n))
+    )
+  )
+  best
+)
+
+;; Centro de la vista del viewport en coordenadas de Modelo (vista en planta)
+(defun AS:vp-model-center (vpEnt / ed c12 t17)
+  (setq ed (entget vpEnt)
+        c12 (cdr (assoc 12 ed))
+        t17 (cdr (assoc 17 ed)))
+  (list (+ (car c12) (if t17 (car t17) 0.0))
+        (+ (cadr c12) (if t17 (cadr t17) 0.0)))
+)
+
+(defun AS:clear-grid (layName / ss i)
+  (setq ss (ssget "_X" (list (cons 8 *CAPA_GRILLA*) (cons 410 layName))))
+  (if ss
+    (progn
+      (setq i 0)
+      (while (< i (sslength ss))
+        (entdel (ssname ss i))
+        (setq i (1+ i))
+      )
+    )
+  )
+)
+
+(defun AS:grid-line (p1 p2)
+  (entmake (list '(0 . "LINE") (cons 8 *CAPA_GRILLA*) '(67 . 1) '(62 . 7) '(370 . 9)
+                 (cons 10 p1) (cons 11 p2)))
+)
+
+;; hj: 0 = izquierda, 2 = derecha (alineada a baseline)
+(defun AS:grid-text (str pt rot hj)
+  (entmake (list '(0 . "TEXT") (cons 8 *CAPA_GRILLA*) '(67 . 1) '(62 . 7)
+                 (cons 370 (if *TEXTO_LW* *TEXTO_LW* 13))
+                 (cons 10 pt) (cons 40 *GRILLA_TXT_MM*) (cons 1 str)
+                 (cons 50 rot) (cons 72 hj) (cons 11 pt) (cons 73 0)))
+)
+
+;; Dibuja la grilla de coordenadas en el layout activo (Espacio Papel) cubriendo vpEnt.
+;; cxOpt / cyOpt = centro de vista en Modelo si se conoce (nil = leerlo del viewport)
+(defun AS:draw-grid (layName vpEnt cxOpt cyOpt
+                     / ed p10 vpW vpH vh s cen cx cy x1 x2 y1 y2
+                       pxL pxR pyB pyT interval v px py mrg lbl nLin)
+  (AS:clear-grid layName)
+  (setq nLin 0)
+  (if (and *GRILLA_ACTIVA* vpEnt)
+    (progn
+      (setq ed  (entget vpEnt)
+            p10 (cdr (assoc 10 ed))
+            vpW (cdr (assoc 40 ed))
+            vpH (cdr (assoc 41 ed))
+            vh  (cdr (assoc 45 ed)))
+      (if (and p10 vpW vpH vh (> vh 0.0) (> vpW 1.0) (> vpH 1.0))
+        (progn
+          (AS:ensure-layer-ex *CAPA_GRILLA* 7 nil 1)
+          (setq s   (/ vpH vh)                       ; mm de papel por unidad de Modelo
+                cen (if (and cxOpt cyOpt) (list cxOpt cyOpt) (AS:vp-model-center vpEnt))
+                cx  (car cen)
+                cy  (cadr cen)
+                x1  (- cx (/ (* 0.5 vpW) s))
+                x2  (+ cx (/ (* 0.5 vpW) s))
+                y1  (- cy (/ (* 0.5 vpH) s))
+                y2  (+ cy (/ (* 0.5 vpH) s))
+                pxL (- (car p10) (* 0.5 vpW))
+                pxR (+ (car p10) (* 0.5 vpW))
+                pyB (- (cadr p10) (* 0.5 vpH))
+                pyT (+ (cadr p10) (* 0.5 vpH))
+                interval (if *GRILLA_INTERVALO*
+                           *GRILLA_INTERVALO*
+                           (AS:nice-interval (/ *GRILLA_MM* s)))
+                mrg 3.0)
+          ;; Lineas verticales (Este)
+          (setq v (* interval (1+ (fix (/ x1 interval)))))
+          (while (< v x2)
+            (setq px (+ (car p10) (* (- v cx) s)))
+            (if (and (> px (+ pxL mrg)) (< px (- pxR mrg)))
+              (progn
+                (AS:grid-line (list px pyB 0.0) (list px pyT 0.0))
+                (setq lbl (strcat "E-" (rtos v 2 0)))
+                (AS:grid-text lbl (list (- px 0.8) (- pyT 1.5) 0.0) (/ pi 2.0) 2)
+                (AS:grid-text lbl (list (- px 0.8) (+ pyB 1.5) 0.0) (/ pi 2.0) 0)
+                (setq nLin (1+ nLin))
+              )
+            )
+            (setq v (+ v interval))
+          )
+          ;; Lineas horizontales (Norte)
+          (setq v (* interval (1+ (fix (/ y1 interval)))))
+          (while (< v y2)
+            (setq py (+ (cadr p10) (* (- v cy) s)))
+            (if (and (> py (+ pyB mrg)) (< py (- pyT mrg)))
+              (progn
+                (AS:grid-line (list pxL py 0.0) (list pxR py 0.0))
+                (setq lbl (strcat "N-" (rtos v 2 0)))
+                (AS:grid-text lbl (list (+ pxL 1.5) (+ py 0.8) 0.0) 0.0 0)
+                (AS:grid-text lbl (list (- pxR 1.5) (+ py 0.8) 0.0) 0.0 2)
+                (setq nLin (1+ nLin))
+              )
+            )
+            (setq v (+ v interval))
+          )
+        )
+      )
+    )
+  )
+  nLin
+)
+
+;; =====================================================================
+;; FULLPP PROPIO: vertices numericos + distancias + cuadro UTM
+;; No dibuja angulos, arcos ni rotulos angulares.
+;; =====================================================================
+
+(defun AS:pp-abs (x) (if (< x 0.0) (- x) x))
+
+(defun AS:pp-group-int (s / n)
+  (setq n (strlen s))
+  (if (> n 3)
+    (strcat (AS:pp-group-int (substr s 1 (- n 3))) "," (substr s (- n 2)))
+    s
+  )
+)
+
+(defun AS:pp-format-coord (v / raw pos ints dec sign)
+  (setq raw (rtos v 2 4)
+        pos (AS:str-pos "." raw))
+  (if pos
+    (progn
+      (setq ints (substr raw 1 pos)
+            dec  (substr raw (+ pos 2)))
+    )
+    (setq ints raw dec "0000")
+  )
+  (setq sign "")
+  (if (and (> (strlen ints) 0) (= (substr ints 1 1) "-"))
+    (setq sign "-" ints (substr ints 2))
+  )
+  (strcat sign (AS:pp-group-int ints) "." dec)
+)
+
+(defun AS:pp-angle-seconds (pts i / n prev curr next ax ay bx by cross dot turn ang)
+  ;; Angulo interior en segundos de arco; pts esta orientado en sentido horario.
+  (setq n (length pts)
+        prev (nth (if (= i 0) (1- n) (1- i)) pts)
+        curr (nth i pts)
+        next (nth (if (= i (1- n)) 0 (1+ i)) pts)
+        ax (- (car curr) (car prev))
+        ay (- (cadr curr) (cadr prev))
+        bx (- (car next) (car curr))
+        by (- (cadr next) (cadr curr))
+        cross (- (* ax by) (* ay bx))
+        dot (+ (* ax bx) (* ay by))
+        turn (atan cross dot)
+        ang (+ pi turn))
+  (if (< ang 0.0) (setq ang (+ ang (* 2.0 pi))))
+  (if (> ang (* 2.0 pi)) (setq ang (- ang (* 2.0 pi))))
+  (fix (+ (* ang (/ 180.0 pi) 3600.0) 0.5))
+)
+
+(defun AS:pp-pad2 (n)
+  (if (< n 10) (strcat "0" (itoa n)) (itoa n))
+)
+
+(defun AS:pp-seconds-dms (totalSec / deg remSec mins secs)
+  (setq deg (fix (/ totalSec 3600))
+        remSec (- totalSec (* deg 3600))
+        mins (fix (/ remSec 60))
+        secs (- remSec (* mins 60)))
+  (strcat (itoa deg) "%%d" (AS:pp-pad2 mins) "'" (AS:pp-pad2 secs) "\"")
+)
+
+(defun AS:pp-angle-dms (pts i)
+  (AS:pp-seconds-dms (AS:pp-angle-seconds pts i))
+)
+
+(defun AS:pp-text-box (pt h str rot / w dx dy)
+  (setq w (* h (max 1.0 (* 0.68 (strlen str))))
+        dx (+ (* 0.5 w (abs (cos rot))) (* 0.5 h (abs (sin rot))))
+        dy (+ (* 0.5 w (abs (sin rot))) (* 0.5 h (abs (cos rot)))))
+  (list (- (car pt) dx) (- (cadr pt) dy) (+ (car pt) dx) (+ (cadr pt) dy))
+)
+
+(defun AS:pp-box-hit (a b pad)
+  (and (< (- (nth 0 a) pad) (+ (nth 2 b) pad))
+       (> (+ (nth 2 a) pad) (- (nth 0 b) pad))
+       (< (- (nth 1 a) pad) (+ (nth 3 b) pad))
+       (> (+ (nth 3 a) pad) (- (nth 1 b) pad)))
+)
+
+(defun AS:pp-collides (box boxes / hit b)
+  (setq hit nil)
+  (foreach b boxes
+    (if (AS:pp-box-hit box b 0.0) (setq hit T))
+  )
+  hit
+)
+
+(defun AS:pp-existing-boxes (/ ss i n en ed lay pt h rot str out)
+  (setq out nil
+        ss (ssget "_X" (list '(0 . "TEXT,MTEXT") '(410 . "Model"))))
+  (if ss
+    (progn
+      (setq i 0 n (sslength ss))
+      (while (< i n)
+        (setq en (ssname ss i) ed (entget en)
+              lay (strcase (if (assoc 8 ed) (cdr (assoc 8 ed)) "")))
+        (if (wcmatch lay "AUTO_SEC_*_ANOT_VERT,AUTO_SEC_*_ANOT_DIST")
+          (progn
+            (setq pt (if (assoc 11 ed) (cdr (assoc 11 ed)) (cdr (assoc 10 ed)))
+                  h (if (assoc 40 ed) (cdr (assoc 40 ed)) 1.0)
+                  rot (if (assoc 50 ed) (cdr (assoc 50 ed)) 0.0)
+                  str (if (assoc 1 ed) (cdr (assoc 1 ed)) ""))
+            (if pt
+              (setq out (cons (AS:pp-text-box pt h str rot) out))
+            )
+          )
+        )
+        (setq i (1+ i))
+      )
+    )
+  )
+  out
+)
+
+(defun AS:pp-map-point (pt /)
+  (if *AS_PP_TARGET_LAYOUT*
+    (list (+ *AS_PP_PAPER_LEFT*
+             (* (- (car pt) *AS_PP_MODEL_X1*) *AS_PP_MAP_SCALE*))
+          (+ *AS_PP_PAPER_TOP*
+             (* (- (cadr pt) *AS_PP_MODEL_Y2*) *AS_PP_MAP_SCALE*))
+          0.0)
+    (list (car pt) (cadr pt) 0.0)
+  )
+)
+
+(defun AS:pp-make-text-ex (str pt h rot lay color hj style width / el outPt outH tabCode paper)
+  (setq paper (and *AS_PP_TARGET_LAYOUT*
+                   (/= (strcase *AS_PP_TARGET_LAYOUT*) "MODEL"))
+        outPt (AS:pp-map-point pt)
+        outH (if paper (* h *AS_PP_MAP_SCALE*) h)
+        tabCode (if paper *AS_PP_TARGET_LAYOUT* "Model")
+        el (append
+          (list '(0 . "TEXT") '(100 . "AcDbEntity")
+                (cons 67 (if paper 1 0)) (cons 410 tabCode)
+                (cons 8 lay) (cons 62 color) '(370 . 13)
+                '(100 . "AcDbText"))
+          (if (and style (/= style "")) (list (cons 7 style)) nil)
+          (list (cons 10 outPt)
+                (cons 40 outH) (cons 1 str) (cons 50 rot)
+                (cons 41 (if (and width (> width 0.0)) width 1.0))
+                (cons 72 hj) '(73 . 2) (cons 11 outPt))))
+  (entmakex el)
+)
+
+(defun AS:pp-make-text (str pt h rot lay color hj)
+  (AS:pp-make-text-ex str pt h rot lay color hj nil 1.0)
+)
+
+(defun AS:pp-make-bold-text (str pt h rot lay color hj)
+  (AS:pp-make-text-ex str pt h rot lay color hj (AS:ensure-vertex-bold-style) 1.0)
+)
+
+(defun AS:pp-make-table-text (str pt h rot lay color hj / wf)
+  ;; El ancho de glifo puede ampliarse temporalmente solo en la continuacion.
+  (setq wf (if (and (numberp *AS_PP_TABLE_WIDTH_FACTOR*)
+                    (> *AS_PP_TABLE_WIDTH_FACTOR* 0.1))
+             *AS_PP_TABLE_WIDTH_FACTOR* 0.74))
+  (AS:pp-make-text-ex str pt h rot lay color hj nil wf)
+)
+
+(defun AS:pp-make-line (p1 p2 lay color lw / el a b paper tabCode)
+  (setq paper (and *AS_PP_TARGET_LAYOUT*
+                   (/= (strcase *AS_PP_TARGET_LAYOUT*) "MODEL"))
+        a (AS:pp-map-point p1)
+        b (AS:pp-map-point p2)
+        tabCode (if paper *AS_PP_TARGET_LAYOUT* "Model"))
+  (setq el
+    (list '(0 . "LINE") '(100 . "AcDbEntity")
+          (cons 67 (if paper 1 0)) (cons 410 tabCode)
+          (cons 8 lay) (cons 62 color) (cons 370 lw)
+          '(100 . "AcDbLine")
+          (cons 10 a) (cons 11 b))
+  )
+  (entmakex el)
+)
+
+(defun AS:pp-make-table-white-solid (bounds lay / margin pad p1 p2 p3 p4 solid)
+  ;; Un unico SOLID truecolor blanco cubre todo el rectangulo de tabla en Papel.
+  ;; Es geometria vectorial: no depende de WIPEOUT ni de un driver raster.
+  (if (and *AS_PP_TARGET_LAYOUT* bounds
+           (/= (strcase *AS_PP_TARGET_LAYOUT*) "MODEL"))
+    (progn
+      (setq margin (if *TABLA_MARGEN_MM* *TABLA_MARGEN_MM* 0.75)
+            pad (/ margin (max 1e-9 *AS_PP_MAP_SCALE*))
+            p1 (AS:pp-map-point (list (- (nth 0 bounds) pad) (- (nth 1 bounds) pad)))
+            p2 (AS:pp-map-point (list (+ (nth 2 bounds) pad) (- (nth 1 bounds) pad)))
+            p3 (AS:pp-map-point (list (+ (nth 2 bounds) pad) (+ (nth 3 bounds) pad)))
+            p4 (AS:pp-map-point (list (- (nth 0 bounds) pad) (+ (nth 3 bounds) pad))))
+      (AS:ensure-layer-ex lay 7 nil 1)
+      ;; DXF SOLID: 10=inf izq, 11=inf der, 12=sup izq, 13=sup der.
+      (setq solid
+        (entmakex
+          (list '(0 . "SOLID") '(100 . "AcDbEntity") '(67 . 1)
+                (cons 410 *AS_PP_TARGET_LAYOUT*) (cons 8 lay)
+                '(62 . 7) '(420 . 16777215) '(370 . 0)
+                '(100 . "AcDbTrace")
+                (cons 10 p1) (cons 11 p2) (cons 12 p4) (cons 13 p3)))
+      )
+      (if solid
+        (progn
+          (entupd solid)
+          (command "_.DRAWORDER" solid "" "_F")
+          (princ "\n[TABLA] Fondo vectorial SOLID blanco creado y enviado al frente.")
+        )
+        (princ "\n[ERROR TABLA] No se pudo crear el fondo blanco SOLID.")
+      )
+      solid
+    )
+    nil
+  )
+)
+(defun AS:clear-layer-on-layout (layName layoutName / ss i n)
+  (if (and layName (/= layName "") layoutName (/= layoutName ""))
+    (progn
+      (setq ss (ssget "_X" (list (cons 8 layName) (cons 410 layoutName))))
+      (if ss
+        (progn
+          (setq i 0 n (sslength ss))
+          (while (< i n)
+            (entdel (ssname ss i))
+            (setq i (1+ i))
+          )
+        )
+      )
+    )
+  )
+)
+
+(defun AS:update-table-guide-rect (rectLay bounds /)
+  ;; Reemplaza SOLO el rectangulo guia del sector por otro con el bbox exacto
+  ;; de la tabla. La capa guia mantiene color cian y Plot=No.
+  (if (and rectLay (/= rectLay "") bounds)
+    (progn
+      (AS:clear-layer rectLay)
+      (AS:create-table-guide-rect
+        (nth 0 bounds) (nth 1 bounds) (nth 2 bounds) (nth 3 bounds) rectLay)
+      T
+    )
+    nil
+  )
+)
+
+(defun AS:pp-paper-anchor-from-vp (vpEnt bounds layoutName /
+                                    ed p10 vpW vpH modelW modelH margin
+                                    left right bottom top mapScale paperLeft paperTop)
+  ;; Recupera el ancla en Papel a partir del viewport y del ancho de la tabla.
+  ;; El viewport se conserva y su altura se ajusta despues a la tabla compacta.
+  (if (and vpEnt bounds layoutName)
+    (progn
+      (setq ed (entget vpEnt)
+            p10 (cdr (assoc 10 ed))
+            vpW (cdr (assoc 40 ed))
+            vpH (cdr (assoc 41 ed))
+            modelW (- (nth 2 bounds) (nth 0 bounds))
+            modelH (- (nth 3 bounds) (nth 1 bounds))
+            margin (if *TABLA_MARGEN_MM* *TABLA_MARGEN_MM* 1.0))
+      (if (and p10 vpW vpH (> vpW (* 2.0 margin))
+               (> modelW 1e-9) (> modelH 1e-9))
+        (progn
+          (setq left (- (car p10) (* 0.5 vpW))
+                right (+ (car p10) (* 0.5 vpW))
+                bottom (- (cadr p10) (* 0.5 vpH))
+                top (+ (cadr p10) (* 0.5 vpH))
+                mapScale (/ (- vpW (* 2.0 margin)) modelW)
+                paperLeft (+ left margin)
+                paperTop (- top margin))
+          (setq *AS_PP_TARGET_LAYOUT* layoutName
+                *AS_PP_MODEL_X1* (nth 0 bounds)
+                *AS_PP_MODEL_Y2* (nth 3 bounds)
+                *AS_PP_MAP_SCALE* mapScale
+                *AS_PP_PAPER_LEFT* paperLeft
+                *AS_PP_PAPER_TOP* paperTop)
+          (list left bottom right top paperLeft paperTop mapScale)
+        )
+        nil
+      )
+    )
+    nil
+  )
+)
+
+(defun AS:pp-fit-viewport-height-to-table (vpEnt bounds / ed p10 vpW vpH modelW modelH margin mapScale
+                                                  top newH newP10 status lay layObj layEd layFlags
+                                                  layerLocked locked obj acad doc oldMS oldActive
+                                                  resMS resActive resDisp resH resC checkH ok activeOK restoreOK)
+  ;; Ajusta el marco fisico del PViewport y conserva su borde superior.
+  ;; AutoCAD exige activar el PViewport (ActivePViewport) para reflejar cambios.
+  (if (and vpEnt bounds)
+    (progn
+      (command "_.PSPACE")
+      (setq ed (entget vpEnt)
+            p10 (cdr (assoc 10 ed))
+            vpW (cdr (assoc 40 ed))
+            vpH (cdr (assoc 41 ed))
+            modelW (- (nth 2 bounds) (nth 0 bounds))
+            modelH (- (nth 3 bounds) (nth 1 bounds))
+            margin (if *TABLA_MARGEN_MM* *TABLA_MARGEN_MM* 0.75)
+            lay (cdr (assoc 8 ed))
+            layObj (if lay (tblobjname "LAYER" lay) nil)
+            layEd (if layObj (entget layObj) nil)
+            layFlags (if layEd (cdr (assoc 70 layEd)) 0)
+            layerLocked (/= 0 (logand layFlags 4))
+            status (if (assoc 90 ed) (cdr (assoc 90 ed)) 0)
+            locked (/= 0 (logand status 16384)))
+      (if (and p10 vpW vpH (> vpW (* 2.0 margin))
+               (> modelW 1e-9) (> modelH 1e-9))
+        (progn
+          (if layerLocked
+            (entmod (AS:set-dxf layEd 70 (logand layFlags (~ 4))))
+          )
+          (if locked (command "_.-VPORTS" "_L" "_OFF" vpEnt ""))
+          (setq mapScale (/ (- vpW (* 2.0 margin)) modelW)
+                newH (+ (* modelH mapScale) (* 2.0 margin))
+                newH (max 6.0 newH)
+                top (+ (cadr p10) (* 0.5 vpH))
+                newP10 (list (car p10) (- top (* 0.5 newH))
+                             (if (caddr p10) (caddr p10) 0.0))
+                ok nil activeOK nil restoreOK T
+                acad (vlax-get-acad-object)
+                doc (vla-get-ActiveDocument acad)
+                oldMS (vl-catch-all-apply 'vlax-get-property (list doc 'MSpace))
+                oldActive (vl-catch-all-apply 'vlax-get-property (list doc 'ActivePViewport))
+                obj (vl-catch-all-apply 'vlax-ename->vla-object (list vpEnt)))
+          (if (not (vl-catch-all-error-p obj))
+            (progn
+              ;; Si una version anterior lo dejo apagado, enciendelo antes de activarlo.
+              (setq resDisp (vl-catch-all-apply 'vla-Display (list obj :vlax-true)))
+              ;; Activa el viewport objetivo; conserva y restaura el viewport activo.
+              (if (or (vl-catch-all-error-p oldMS) (= oldMS :vlax-false))
+                (vl-catch-all-apply 'vlax-put-property (list doc 'MSpace :vlax-true))
+              )
+              (setq resActive (vl-catch-all-apply 'vlax-put-property
+                                  (list doc 'ActivePViewport obj)))
+              (if (not (vl-catch-all-error-p resActive)) (setq activeOK T))
+              ;; Mantiene MSpace activo durante la edicion del PViewport.
+              (setq resH (vl-catch-all-apply 'vla-put-Height (list obj newH))
+                    resC (vl-catch-all-apply 'vla-put-Center
+                           (list obj (vlax-3d-point (car newP10) (cadr newP10) (caddr newP10)))))
+              (if (and (not (vl-catch-all-error-p resH))
+                       (not (vl-catch-all-error-p resC)))
+                (progn (vla-Update obj) (entupd vpEnt))
+              )
+              ;; Regresa al viewport que estaba activo antes de esta rutina.
+              (if (and (not (vl-catch-all-error-p oldActive)) oldActive)
+                (progn
+                  (setq resMS (vl-catch-all-apply 'vlax-put-property (list doc 'MSpace :vlax-true)))
+                  (setq restoreOK
+                    (not (vl-catch-all-error-p
+                      (vl-catch-all-apply 'vlax-put-property
+                        (list doc 'ActivePViewport oldActive)))))
+                )
+              )
+              (vl-catch-all-apply 'vlax-put-property (list doc 'MSpace :vlax-false))
+              (vlax-release-object obj)
+            )
+          )
+          ;; Verificacion y respaldo DXF de grupos 10/41.
+          (setq checkH (cdr (assoc 41 (entget vpEnt))))
+          (if (and checkH (< (abs (- checkH newH)) 0.05))
+            (setq ok T)
+            (progn
+              (setq ed (entget vpEnt)
+                    ed (AS:set-dxf ed 10 newP10)
+                    ed (AS:set-dxf ed 41 newH))
+              (if (entmod ed) (entupd vpEnt))
+              (setq checkH (cdr (assoc 41 (entget vpEnt))))
+              (if (and checkH (< (abs (- checkH newH)) 0.05)) (setq ok T))
+            )
+          )
+          (if locked (command "_.-VPORTS" "_L" "_ON" vpEnt ""))
+          (if layerLocked
+            (entmod (AS:set-dxf (entget layObj) 70 layFlags))
+          )
+          (if ok
+            (princ (strcat "\n[TABLA] Marco fisico " lay " ajustado y verificado: "
+                           (rtos vpW 2 2) " x " (rtos checkH 2 2) " mm."
+                           (if activeOK " ActivePViewport activado." " Ajuste DXF verificado.")))
+            (princ (strcat "\n[ERROR TABLA] No se pudo verificar el nuevo alto del viewport " lay ". Esperado="
+                           (rtos newH 2 3) " mm; actual=" (if checkH (rtos checkH 2 3) "n/d") "."))
+          )
+          ok
+        )
+        (progn
+          (princ "\n[ERROR TABLA] Dimensiones invalidas del viewport o de la tabla.")
+          nil
+        )
+      )
+    )
+    nil
+  )
+)
+(defun AS:pp-paper-bounds-from-model (bounds / p1 p2)
+  (if (and bounds *AS_PP_TARGET_LAYOUT* (/= (strcase *AS_PP_TARGET_LAYOUT*) "MODEL"))
+    (progn
+      (setq p1 (AS:pp-map-point (list (nth 0 bounds) (nth 1 bounds)))
+            p2 (AS:pp-map-point (list (nth 2 bounds) (nth 3 bounds))))
+      (list (car p1) (cadr p1) (car p2) (cadr p2))
+    )
+    nil
+  )
+)
+
+(defun AS:pp-resize-vp-clip (vpEnt paperBounds / vpEd clipEn clipEd lay layoutName pts newClip newEd ok)
+  ;; Algunos PViewport tienen un contorno de recorte independiente (DXF 340).
+  ;; Cambiar Height no cambia ese poligono; se sustituye por el bbox de la tabla.
+  (setq vpEd (entget vpEnt)
+        clipEn (cdr (assoc 340 vpEd)))
+  (if (and clipEn paperBounds (setq clipEd (entget clipEn))
+           (member (cdr (assoc 0 clipEd)) '("LWPOLYLINE" "POLYLINE")))
+    (progn
+      (setq lay (cdr (assoc 8 clipEd))
+            layoutName (cdr (assoc 410 vpEd))
+            pts (list (list (nth 0 paperBounds) (nth 1 paperBounds))
+                      (list (nth 2 paperBounds) (nth 1 paperBounds))
+                      (list (nth 2 paperBounds) (nth 3 paperBounds))
+                      (list (nth 0 paperBounds) (nth 3 paperBounds)))
+            newEd (list '(0 . "LWPOLYLINE") '(100 . "AcDbEntity") '(67 . 1)
+                        (cons 410 layoutName) (cons 8 lay) '(62 . 4) '(370 . 0)
+                        '(100 . "AcDbPolyline") '(90 . 4) '(70 . 1)))
+      (foreach p pts (setq newEd (append newEd (list (cons 10 p)))))
+      (setq newClip (entmakex newEd)
+            ok nil)
+      (if newClip
+        (progn
+          (setq vpEd (AS:set-dxf vpEd 340 newClip))
+          (if (entmod vpEd)
+            (progn
+              (entupd vpEnt)
+              (if (entget clipEn) (entdel clipEn))
+              (setq ok T)
+            )
+            (entdel newClip)
+          )
+        )
+      )
+      ok
+    )
+    nil
+  )
+)
+
+(defun AS:pp-blank-table-viewport (vpEnt / obj res state ed st ok emptyLayer layerOK)
+  ;; Apaga el viewport dedicado despues de ajustarlo. VLA Display es el metodo
+  ;; oficial; DXF 68=0 se aplica como respaldo y se verifica leyendo la entidad.
+  (command "_.PSPACE")
+  (setq emptyLayer *CAPA_VP_TABLA_VACIA*
+        ok nil
+        layerOK nil)
+  (AS:ensure-layer-ex emptyLayer 7 nil 0)
+  (setq layerOK (AS:set-vp-table-only-layers vpEnt (list emptyLayer)))
+  (setq obj (vl-catch-all-apply 'vlax-ename->vla-object (list vpEnt)))
+  (if (not (vl-catch-all-error-p obj))
+    (progn
+      (setq res (vl-catch-all-apply 'vla-Display (list obj :vlax-false)))
+      (vl-catch-all-apply 'vla-Update (list obj))
+      (vlax-release-object obj)
+    )
+  )
+  ;; Verifica primero el estado real de DXF 68 y fuerza 0 si sigue encendido.
+  (setq ed (entget vpEnt)
+        st (if (assoc 68 ed) (cdr (assoc 68 ed)) 0))
+  (if (/= st 0)
+    (progn
+      (setq ed (AS:set-dxf ed 68 0))
+      (if (entmod ed) (entupd vpEnt))
+    )
+  )
+  (setq ed (entget vpEnt)
+        st (if (assoc 68 ed) (cdr (assoc 68 ed)) 0)
+        obj (vl-catch-all-apply 'vlax-ename->vla-object (list vpEnt))
+        state nil)
+  (if (not (vl-catch-all-error-p obj))
+    (progn
+      (setq state (vl-catch-all-apply 'vlax-get-property (list obj 'ViewportOn)))
+      (vlax-release-object obj)
+    )
+  )
+  (if (and (= st 0)
+           (or (null state) (vl-catch-all-error-p state) (= state :vlax-false)))
+    (setq ok T)
+  )
+  (if ok
+    (princ (strcat "\n[TABLA] Viewport " (cdr (assoc 5 (entget vpEnt))
+                   ) " apagado y verificado (DXF 68=0)."))
+    (princ (strcat "\n[ERROR TABLA] No se pudo apagar viewport "
+                   (cdr (assoc 5 (entget vpEnt)))
+                   " | DXF68=" (itoa st)
+                   " | aislamiento-capas=" (if layerOK "OK" "no verificado") "."))
+  )
+  ok
+)
+
+(defun AS:pp-abort-model-table (tableLay /)
+  ;; Si no se puede garantizar el orden de ploteo, elimina la tabla temporal
+  ;; que se dibujo en Modelo para calcular su altura. Asi no queda sobre el mapa.
+  (if (and tableLay (/= tableLay ""))
+    (AS:clear-layer tableLay)
+  )
+  (princ "\n[TABLA ABORTADA] No se genero la tabla final: no se pudo verificar el orden de trazado.")
+  nil
+)
+
+(defun AS:pp-adjust-all-table-viewports (layoutName modelBounds / ss i en ed lay paperBounds nFit nBlank okFit okBlank)
+  ;; Procesa TODOS los viewports de las dos capas dedicadas. Asi no queda un
+  ;; segundo CUADROS superpuesto mostrando el mapa o conservando el marco alto.
+  (setq nFit 0 nBlank 0
+        paperBounds (AS:pp-paper-bounds-from-model modelBounds)
+        ss (ssget "_X" (list '(0 . "VIEWPORT") (cons 410 layoutName))))
+  ;; Estas capas son solo marcos de viewport: nunca deben imprimirse.
+  (AS:ensure-layer-ex *CAPA_VP_TABLA_ALT* *CUADRO_COLOR_ACI* nil 0)
+  (AS:ensure-layer-ex *CAPA_VP_TABLA* *CUADRO_COLOR_ACI* nil 0)
+  (if ss
+    (progn
+      (setq i 0)
+      (while (< i (sslength ss))
+        (setq en (ssname ss i)
+              ed (entget en)
+              lay (strcase (cdr (assoc 8 ed))))
+        (if (member lay (list (strcase *CAPA_VP_TABLA*) (strcase *CAPA_VP_TABLA_ALT*)))
+          (progn
+            (setq okFit (AS:pp-fit-viewport-height-to-table en modelBounds))
+            (if okFit (setq nFit (1+ nFit)))
+            ;; Corrige tambien el contorno clip si el PViewport esta recortado.
+            (if paperBounds (AS:pp-resize-vp-clip en paperBounds))
+            (setq okBlank (AS:pp-blank-table-viewport en))
+            (if okBlank (setq nBlank (1+ nBlank)))
+          )
+        )
+        (setq i (1+ i))
+      )
+    )
+  )
+  (princ (strcat "\n[TABLA] Viewports dedicados encontrados="
+                 (if ss (itoa (sslength ss)) "0")
+                 " | marcos ajustados=" (itoa nFit)
+                 " | contenidos apagados=" (itoa nBlank) "."))
+  (list nFit nBlank)
+)
+
+(defun AS:pp-paper-layer-bounds (layName layoutName / ss i en ed p1 p2 pt minx miny maxx maxy)
+  ;; Obtiene el marco de la tabla existente usando sus cuatro LINE exteriores.
+  (setq ss (ssget "_X" (list '(0 . "LINE") (cons 8 layName) (cons 410 layoutName)))
+        minx nil miny nil maxx nil maxy nil)
+  (if ss
+    (progn
+      (setq i 0)
+      (while (< i (sslength ss))
+        (setq en (ssname ss i) ed (entget en)
+              p1 (cdr (assoc 10 ed)) p2 (cdr (assoc 11 ed)))
+        (foreach pt (list p1 p2)
+          (if pt
+            (progn
+              (setq minx (if minx (min minx (car pt)) (car pt))
+                    miny (if miny (min miny (cadr pt)) (cadr pt))
+                    maxx (if maxx (max maxx (car pt)) (car pt))
+                    maxy (if maxy (max maxy (cadr pt)) (cadr pt)))
+            )
+          )
+        )
+        (setq i (1+ i))
+      )
+    )
+  )
+  (if (and minx miny maxx maxy (> (- maxx minx) 1.0) (> (- maxy miny) 1.0))
+    (list minx miny maxx maxy)
+    nil
+  )
+)
+
+(defun AS:pp-paper-anchor-from-existing-table (layName layoutName bounds / bb modelW modelH mapScale paperH)
+  ;; Permite regenerar una tabla si el viewport ya fue eliminado en una ejecucion anterior.
+  (setq bb (AS:pp-paper-layer-bounds layName layoutName)
+        modelW (- (nth 2 bounds) (nth 0 bounds))
+        modelH (- (nth 3 bounds) (nth 1 bounds)))
+  (if (and bb (> modelW 1e-9) (> modelH 1e-9))
+    (progn
+      (setq mapScale (/ (- (nth 2 bb) (nth 0 bb)) modelW)
+            paperH (* modelH mapScale))
+      (setq *AS_PP_TARGET_LAYOUT* layoutName
+            *AS_PP_MODEL_X1* (nth 0 bounds)
+            *AS_PP_MODEL_Y2* (nth 3 bounds)
+            *AS_PP_MAP_SCALE* mapScale
+            *AS_PP_PAPER_LEFT* (nth 0 bb)
+            *AS_PP_PAPER_TOP* (nth 3 bb))
+      ;; Limpiar el bbox anterior y tambien el espacio que necesite la nueva altura.
+      (list (- (nth 0 bb) 1.5) (- (nth 3 bb) paperH 1.5)
+            (+ (nth 2 bb) 1.5) (+ (nth 3 bb) 1.5)
+            (nth 0 bb) (nth 3 bb) mapScale)
+    )
+    nil
+  )
+)
+
+(defun AS:pp-clear-paper-window (layoutName win /
+                                p1 p2 ss i en ed typ lay layObj layEd flg
+                                lockedLayers oldRec nDel vpSS vpI vpEd clipEn protectedClips)
+  ;; La zona del cuadro de datos es exclusiva para la tabla. Borra restos de
+  ;; ejecuciones anteriores, pero PROTEGE cada poligono de recorte enlazado a
+  ;; un PViewport mediante el grupo DXF 340. La limpieza antigua lo borraba.
+  (if (and layoutName win)
+    (progn
+      (setq protectedClips nil
+            vpSS (ssget "_X" (list '(0 . "VIEWPORT") (cons 410 layoutName))))
+      (if vpSS
+        (progn
+          (setq vpI 0)
+          (while (< vpI (sslength vpSS))
+            (setq vpEd (entget (ssname vpSS vpI))
+                  clipEn (cdr (assoc 340 vpEd)))
+            (if (and clipEn (entget clipEn))
+              (setq protectedClips (cons clipEn protectedClips))
+            )
+            (setq vpI (1+ vpI))
+          )
+        )
+      )
+      (setq p1 (trans (list (+ (nth 0 win) 0.35) (+ (nth 1 win) 0.35) 0.0) 0 1)
+            p2 (trans (list (- (nth 2 win) 0.35) (- (nth 3 win) 0.35) 0.0) 0 1)
+            ss (ssget "_C" p1 p2 (list (cons 410 layoutName)))
+            lockedLayers nil nDel 0)
+      (if ss
+        (progn
+          (setq i 0)
+          (while (< i (sslength ss))
+            (setq en (ssname ss i) ed (entget en)
+                  typ (cdr (assoc 0 ed))
+                  lay (cdr (assoc 8 ed)))
+            ;; No borrar viewport ni su contorno de recorte asociado.
+            (if (and typ (/= typ "VIEWPORT") (not (member en protectedClips)))
+              (progn
+                (if (and lay (setq layObj (tblobjname "LAYER" lay)))
+                  (progn
+                    (setq layEd (entget layObj)
+                          flg (cdr (assoc 70 layEd)))
+                    (if (/= 0 (logand flg 4))
+                      (if (null (assoc lay lockedLayers))
+                        (progn
+                          (setq lockedLayers (cons (cons lay flg) lockedLayers))
+                          (entmod (AS:set-dxf layEd 70 (logand flg (~ 4))))
+                        )
+                      )
+                    )
+                  )
+                )
+                (if (entdel en) (setq nDel (1+ nDel)))
+              )
+            )
+            (setq i (1+ i))
+          )
+          (foreach oldRec lockedLayers
+            (if (setq layObj (tblobjname "LAYER" (car oldRec)))
+              (entmod (AS:set-dxf (entget layObj) 70 (cdr oldRec)))
+            )
+          )
+        )
+      )
+      (princ (strcat "\n[TABLA] Objetos antiguos limpiados en Papel: " (itoa nDel)
+                     " | recortes de viewport protegidos: " (itoa (length protectedClips)) "."))
+    )
+  )
+)
+(defun c:DIAG_TABLA_VP (/ tab ss i en ed lay p10 w h clip obj state layerEd plotFlag n)
+  (setq tab (getvar "CTAB") n 0)
+  (if (/= (strcase tab) "MODEL")
+    (progn
+      (setq ss (ssget "_X" (list '(0 . "VIEWPORT") (cons 410 tab))))
+      (if ss
+        (progn
+          (setq i 0)
+          (while (< i (sslength ss))
+            (setq en (ssname ss i)
+                  ed (entget en)
+                  lay (cdr (assoc 8 ed)))
+            (if (member (strcase lay)
+                        (list (strcase *CAPA_VP_TABLA*) (strcase *CAPA_VP_TABLA_ALT*)))
+              (progn
+                (setq p10 (cdr (assoc 10 ed))
+                      w (cdr (assoc 40 ed))
+                      h (cdr (assoc 41 ed))
+                      clip (cdr (assoc 340 ed))
+                      obj (vl-catch-all-apply 'vlax-ename->vla-object (list en))
+                      state "n/d")
+                (if (not (vl-catch-all-error-p obj))
+                  (progn
+                    (setq state (vl-catch-all-apply 'vlax-get-property (list obj 'ViewportOn)))
+                    (if (vl-catch-all-error-p state) (setq state "error")
+                      (setq state (if (= state :vlax-true) "ON" "OFF")))
+                    (vlax-release-object obj)
+                  )
+                )
+                (setq layerEd (tblsearch "LAYER" lay)
+                      plotFlag (if (assoc 290 layerEd) (cdr (assoc 290 layerEd)) 1))
+                (princ (strcat "\n[DIAG VP] handle=" (cdr (assoc 5 ed))
+                               " | capa=" lay
+                               " | ancho=" (rtos w 2 2)
+                               " | alto=" (rtos h 2 2)
+                               " | centro=" (rtos (car p10) 2 2) "," (rtos (cadr p10) 2 2)
+                               " | display=" state
+                               " | DXF68=" (itoa (if (assoc 68 ed) (cdr (assoc 68 ed)) -99))
+                               " | clip340=" (if clip (cdr (assoc 5 (entget clip))) "NO")
+                               " | plot-capa=" (itoa plotFlag)))
+                (setq n (1+ n))
+              )
+            )
+            (setq i (1+ i))
+          )
+        )
+      )
+      (if (= n 0)
+        (princ "\n[DIAG TABLA] No hay viewports en CUADROS/AUTO_VP_TABLA para este layout.")
+        (princ (strcat "\n[DIAG TABLA] Total de viewports de tabla: " (itoa n) "."))
+      )
+    )
+    (princ "\n[DIAG TABLA] Cambia primero al layout del sector.")
+  )
+  (princ)
+)
+(defun AS:pp-delete-table-viewports (layoutName / ss i en layObj layEd flg nVp)
+  ;; Elimina todos los viewports reservados para la tabla en ese layout.
+  ;; La tabla ya es geometria nativa de Papel; no necesita un MVIEW debajo.
+  (if (setq layObj (tblobjname "LAYER" *CAPA_VP_TABLA*))
+    (progn
+      (setq layEd (entget layObj)
+            flg (cdr (assoc 70 layEd)))
+      (if (/= 0 (logand flg 4))
+        (entmod (AS:set-dxf layEd 70 (logand flg (~ 4))))
+      )
+    )
+  )
+  (setq ss (ssget "_X" (list '(0 . "VIEWPORT")
+                              (cons 8 *CAPA_VP_TABLA*)
+                              (cons 410 layoutName)))
+        nVp 0)
+  (if ss
+    (progn
+      (setq i 0)
+      (while (< i (sslength ss))
+        (setq en (ssname ss i))
+        (if (entdel en) (setq nVp (1+ nVp)))
+        (setq i (1+ i))
+      )
+    )
+  )
+  (princ (strcat "\n[TABLA] Viewports residuales eliminados: " (itoa nVp) "."))
+)
+
+(defun AS:ensure-vertex-bold-style (/ name rec obj)
+  (setq name "AS_VERTICES_BOLD"
+        rec (tblsearch "STYLE" name))
+  (if (null rec)
+    (entmake
+      (list '(0 . "STYLE") '(100 . "AcDbSymbolTableRecord")
+            '(100 . "AcDbTextStyleTableRecord") (cons 2 name)
+            '(70 . 0) '(40 . 0.0) '(41 . 1.0) '(50 . 0.0)
+            '(71 . 0) '(42 . 2.5) '(3 . "arialbd.ttf") '(4 . "")))
+    (progn
+      (setq obj (tblobjname "STYLE" name))
+      (if obj
+        (progn
+          (setq rec (entget obj))
+          (if (/= (strcase (cdr (assoc 3 rec))) "ARIALBD.TTF")
+            (progn
+              (setq rec (AS:set-dxf rec 3 "arialbd.ttf"))
+              (entmod rec)))))))
+  (if (tblsearch "STYLE" name) name "STANDARD")
+)
+
+(defun AS:median-number (values / sorted n)
+  (if values
+    (progn
+      (setq sorted (vl-sort values '<)
+            n (length sorted))
+      (nth (fix (/ n 2)) sorted))
+    0.0)
+)
+
+(defun AS:adaptive-vertex-mm (pts sc / n i a b lengths medPaper)
+  ;; Escala global de los numeros segun el tamaño impreso tipico de los lados.
+  (setq n (length pts) i 0 lengths nil)
+  (while (< i n)
+    (setq a (nth i pts) b (nth (if (= i (1- n)) 0 (1+ i)) pts))
+    (setq lengths (cons (* (AS:dist2d a b) (/ 1000.0 (max 1.0 sc))) lengths))
+    (setq i (1+ i)))
+  (setq medPaper (AS:median-number lengths))
+  ;; Rango aumentado respecto de v34: los numeros deben dominar visualmente
+  ;; a las distancias y conservar lectura al imprimir A3.
+  (cond ((< medPaper 5.0) 1.20)
+        ((< medPaper 10.0) 1.35)
+        ((< medPaper 20.0) 1.50)
+        ((< medPaper 35.0) 1.65)
+        ((< medPaper 55.0) 1.85)
+        (T 2.00))
+)
+
+(defun AS:without-layer (layers target / out item)
+  (setq out nil)
+  (foreach item layers
+    (if (or (null target) (/= (strcase item) (strcase target)))
+      (setq out (append out (list item)))))
+  out
+)
+
+(defun AS:vp-model-bounds (vpEnt / ed p10 vpW vpH viewH center sf halfW halfH)
+  (if (and vpEnt (setq ed (entget vpEnt)))
+    (progn
+      (setq p10 (cdr (assoc 10 ed))
+            vpW (cdr (assoc 40 ed))
+            vpH (cdr (assoc 41 ed))
+            viewH (cdr (assoc 45 ed))
+            center (AS:vp-model-center vpEnt))
+      (if (and p10 vpW vpH viewH (> vpW 0.0) (> vpH 0.0) (> viewH 0.0))
+        (progn
+          (setq sf (/ vpH viewH)
+                halfW (/ vpW (* 2.0 sf))
+                halfH (/ viewH 2.0))
+          (list (- (car center) halfW) (- (cadr center) halfH)
+                (+ (car center) halfW) (+ (cadr center) halfH)))
+        nil))
+    nil)
+)
+
+(defun AS:digits-suffix-before (s endPos / i out started done ch code)
+  (setq i endPos out "" started nil done nil)
+  (while (and (>= i 1) (not done))
+    (setq ch (substr s i 1) code (ascii ch))
+    (if (and (>= code 48) (<= code 57))
+      (setq out (strcat ch out) started T)
+      (if started (setq done T)))
+    (setq i (1- i)))
+  out
+)
+
+(defun AS:digits-first-run-after (s startPos / i n out started code ch)
+  (setq i startPos n (strlen s) out "" started nil)
+  (while (and (<= i n) (or (not started)
+                            (and (>= (ascii (substr s i 1)) 48)
+                                 (<= (ascii (substr s i 1)) 57))))
+    (setq ch (substr s i 1) code (ascii ch))
+    (if (and (>= code 48) (<= code 57))
+      (setq out (strcat out ch) started T)
+      (if started (setq i (1+ n))))
+    (setq i (1+ i)))
+  out
+)
+
+(defun AS:parse-km20 (raw / s plus kmStr mStr km meters total)
+  ;; La reticula solicitada toma como anclaje 68+750: 68+750, +770, +790...
+  ;; En kilometraje absoluto equivale a total mod 20 = 10.
+  (setq s (if raw raw "")
+        s (vl-string-translate " 	" "" s)
+        plus (AS:str-pos "+" s))
+  (if plus
+    (progn
+      (setq kmStr (AS:digits-suffix-before s plus)
+            mStr (AS:digits-first-run-after s (+ plus 2)))
+      (if (and (/= kmStr "") (= (strlen mStr) 3))
+        (progn
+          (setq km (atoi kmStr) meters (atoi mStr)
+                total (+ (* km 1000) meters))
+          (if (= (rem total 20) 10)
+            (strcat (itoa km) "+"
+                    (cond ((< meters 10) (strcat "00" (itoa meters)))
+                          ((< meters 100) (strcat "0" (itoa meters)))
+                          (T (itoa meters))))
+            nil))
+        nil))
+    nil)
+)
+
+(defun AS:draw-km-marker (pt h lay / x y z half radius)
+  ;; Marca exacta del kilometraje: cruz y aro centrados en el punto original.
+  ;; El tamaño se expresa en función de la altura de papel del rótulo.
+  (if (and pt (numberp h) (> h 0.0) lay (/= lay ""))
+    (progn
+      (setq x (car pt) y (cadr pt) z (if (caddr pt) (caddr pt) 0.0)
+            half (* 0.28 h)
+            radius (* 0.14 h))
+      ;; Cruz horizontal.
+      (entmakex
+        (list '(0 . "LINE") '(100 . "AcDbEntity") '(410 . "Model")
+              (cons 8 lay) '(62 . 1) '(370 . 18) '(100 . "AcDbLine")
+              (cons 10 (list (- x half) y z))
+              (cons 11 (list (+ x half) y z))))
+      ;; Cruz vertical.
+      (entmakex
+        (list '(0 . "LINE") '(100 . "AcDbEntity") '(410 . "Model")
+              (cons 8 lay) '(62 . 1) '(370 . 18) '(100 . "AcDbLine")
+              (cons 10 (list x (- y half) z))
+              (cons 11 (list x (+ y half) z))))
+      ;; Aro: el centro del círculo representa la progresiva exacta.
+      (entmakex
+        (list '(0 . "CIRCLE") '(100 . "AcDbEntity") '(410 . "Model")
+              (cons 8 lay) '(62 . 1) '(370 . 18) '(100 . "AcDbCircle")
+              (cons 10 (list x y z)) (cons 40 radius)))
+      T
+    )
+  )
+)
+
+(defun AS:copy-km20-labels (code layoutName vpEnt sc vertMm / lay suffix bounds ss i n en ed pt raw label
+                                obj cp newEn newEd h copied failed oldTab putLay)
+  ;; Copias por layout: la altura de Modelo se adapta a la escala de esa hoja.
+  (vl-load-com)
+  (setq suffix (if (= (strcase layoutName) (strcase code)) "01"
+                 (substr layoutName (max 1 (- (strlen layoutName) 1)) 2))
+        lay (strcat "AUTO_SEC_" code "_KM20_" suffix)
+        bounds (AS:vp-model-bounds vpEnt)
+        oldTab (getvar "CTAB") copied 0 failed 0)
+  (setq *AS_LAST_KM_LAYER* lay)
+  (setvar "CTAB" "Model")
+  (AS:ensure-layer-ex lay 7 0 1)
+  (AS:clear-layer lay)
+  (setq h (* vertMm (/ sc 1000.0))
+        ss (ssget "_X" (list '(0 . "MTEXT") '(8 . "C-ROAD-STAN-MAJR") '(410 . "Model"))))
+  (if (and ss bounds)
+    (progn
+      (setq i 0 n (sslength ss))
+      (while (< i n)
+        (setq en (ssname ss i)
+              ed (entget en)
+              pt (cdr (assoc 10 ed))
+              raw (AS:text-full ed)
+              label (AS:parse-km20 raw))
+        (if (and pt label
+                 (>= (car pt) (nth 0 bounds)) (<= (car pt) (nth 2 bounds))
+                 (>= (cadr pt) (nth 1 bounds)) (<= (cadr pt) (nth 3 bounds)))
+          (progn
+            (setq obj (vlax-ename->vla-object en)
+                  cp (vl-catch-all-apply 'vla-Copy (list obj)))
+            (if (vl-catch-all-error-p cp)
+              (setq failed (1+ failed))
+              (progn
+                (setq putLay (vl-catch-all-apply 'vlax-put-property (list cp 'Layer lay))
+                      newEn (vlax-vla-object->ename cp))
+                (if (or (vl-catch-all-error-p putLay) (null newEn))
+                  (setq failed (1+ failed))
+                  (progn
+                    (setq newEd (entget newEn)
+                          newEd (AS:set-dxf newEd 8 lay)
+                          newEd (AS:set-dxf newEd 40 h)
+                          newEd (AS:set-dxf newEd 41
+                                  (max (if (assoc 41 newEd) (cdr (assoc 41 newEd)) 0.0)
+                                       (* h 8.5))))
+                    (if (entmod newEd)
+                      (progn
+                        (AS:set-mtext-str newEn label)
+                        (AS:blacken-ent newEn 13)
+                        ;; La marca se centra en la coordenada de inserción original,
+                        ;; no en el inicio visual del texto ni en su caja envolvente.
+                        (AS:draw-km-marker pt h lay)
+                        (setq copied (1+ copied)))
+                      (setq failed (1+ failed)))))
+                (vlax-release-object cp)))
+          )
+        )
+        (setq i (1+ i))
+      )
+    )
+  )
+  (if (AS:layout-exists-p oldTab) (setvar "CTAB" oldTab))
+  (if (> copied 0)
+    (princ (strcat "\n[KM20] " layoutName ": " (itoa copied)
+                   " progresivas filtradas de C-ROAD-STAN-MAJR en " lay "."))
+    (princ (strcat "\n[KM20] " layoutName ": no se encontraron progresivas elegibles dentro del viewport.")))
+  (if (> failed 0) (princ (strcat "\n[KM20] Copias fallidas: " (itoa failed) ".")))
+  (list lay copied failed)
+)
+
+(defun AS:table-number-height-mm (layoutName vertexCount / vps vp ed vpH innerH totalRows rowH txtH)
+  ;; Replica la formula de AS:pp-draw-table para que las anotaciones del mapa
+  ;; tengan la misma altura fisica que los valores numericos de SU tabla.
+  ;; La tabla se deja intacta.
+  (setq vps (AS:find-vps layoutName)
+        vp (nth 2 vps)
+        ed (if vp (entget vp) nil)
+        vpH (if ed (cdr (assoc 41 ed)) 0.0)
+        innerH (max 0.1 (- vpH 3.0))
+        totalRows (+ vertexCount 6)
+        rowH (min (/ innerH (max 1 totalRows)) (* 2.25 *CUSTOM_TABLE_MM*))
+        txtH (min *CUSTOM_TABLE_MM* (* 0.58 rowH)))
+  ;; Desde 26 vertices la tabla ya no se comprime en el viewport CUADROS:
+  ;; pasa a dos columnas en otra lamina y conserva el alto numerico base.
+  (if (>= vertexCount 26)
+    *CUSTOM_TABLE_MM*
+    (if (> txtH 0.1) txtH *CUSTOM_TABLE_MM*))
+)
+
+(defun AS:draw-part-annotations (code sheetIndex pts sc layoutName / suffix vLay dLay haloLay n i prev next d vmm hVert hDist oldTab ss)
+  ;; Crea anotaciones exclusivas para la interseccion y escala de esta lamina.
+  ;; Los numeros tienen halo blanco independiente y quedan por encima del mapa.
+  (setq suffix (if (< sheetIndex 10) (strcat "0" (itoa sheetIndex)) (itoa sheetIndex))
+        vLay (strcat "AUTO_SEC_" code "_VTX_" suffix)
+        haloLay (strcat "AUTO_SEC_" code "_VTX_HALO_" suffix)
+        dLay (strcat "AUTO_SEC_" code "_DST_" suffix)
+        n (length pts) i 0 vmm (AS:table-number-height-mm layoutName (length pts))
+        ;; Jerarquia A3 v53: vertices destacados, pero ligeramente mas compactos
+        ;; que en v52; las distancias ganan 0.10 mm de minimo.
+        ;; Escalas >=1:400: vertices ~1.80-2.20 mm; distancias 1.30-1.45 mm.
+        ;; Escalas menores: vertices ~1.55-2.10 mm; distancias 1.15-1.25 mm.
+        hVert (if (>= sc 400.0)
+                (* (max 1.80 (* 1.10 vmm)) (/ sc 1000.0))
+                (* (max 1.55 (* 1.05 vmm)) (/ sc 1000.0)))
+        hDist (if (>= sc 400.0)
+                (* (max 1.30 (min 1.45 (* 0.70 vmm))) (/ sc 1000.0))
+                (* (max 1.15 (min 1.25 (* 0.72 vmm))) (/ sc 1000.0)))
+        ;; Mantener una diferencia visual minima del 22% a favor del vertice.
+        hVert (max hVert (* 1.35 hDist))
+        oldTab (getvar "CTAB"))
+  (setvar "CTAB" "Model")
+  (AS:ensure-vertex-bold-style)
+  (AS:ensure-layer-ex vLay 7 nil 1)
+  (AS:ensure-layer-ex haloLay 7 nil 1)
+  (AS:ensure-layer-ex dLay 7 nil 1)
+  (AS:clear-layer vLay)
+  (AS:clear-layer haloLay)
+  (AS:clear-layer dLay)
+  ;; Reservar primero el espacio ocupado por las progresivas originales del eje.
+  ;; Asi los numeros de vertices/distancias no se dibujan encima de ellas.
+  (setq *AS_ANN_BOXES* (AS:pp-road-label-boxes pts))
+  ;; Primera pasada: reservar posiciones y dibujar todos los vertices.
+  ;; Ninguna distancia puede ocupar antes el espacio que necesite una etiqueta de vertice.
+  (while (< i n)
+    (AS:pp-vertex pts i (1+ i) sc vLay haloLay hVert)
+    (setq i (1+ i)))
+  ;; Segunda pasada: colocar las distancias usando los vertices como obstaculos prioritarios.
+  (setq i 0)
+  (while (< i n)
+    (setq prev (nth i pts)
+          next (nth (if (= i (1- n)) 0 (1+ i)) pts)
+          d (AS:dist2d prev next))
+    (AS:pp-distance prev next d sc dLay pts hDist)
+    (setq i (1+ i)))
+  ;; El hatch SOLID gris se crea antes que las anotaciones. Poner ambas capas
+  ;; al frente asegura que circulos y numeros nunca queden ocultos por el relleno.
+  (setq ss (ssget "_X" (list (cons 8 dLay) '(410 . "Model"))))
+  (if ss (command "_.DRAWORDER" ss "" "_F"))
+  (setq ss (ssget "_X" (list (cons 8 haloLay) '(410 . "Model"))))
+  (if ss (command "_.DRAWORDER" ss "" "_F"))
+  (setq ss (ssget "_X" (list (cons 8 vLay) '(410 . "Model"))))
+  (if ss (command "_.DRAWORDER" ss "" "_F"))
+  (if (AS:layout-exists-p oldTab) (setvar "CTAB" oldTab))
+  (list vLay dLay vmm haloLay)
+)
+
+(defun AS:pp-make-white-halo-text (str pt h rot lay / r d offsets off en ed p)
+  ;; Ocho copias blancas en negrita crean un contorno/halo vectorial alrededor
+  ;; del numero. Truecolor blanco evita que ACI 7 se imprima negro por CTB.
+  (setq r (max (* 0.075 h) 0.012)
+        d (* r 0.7071067812)
+        offsets (list (list r 0.0) (list (- r) 0.0)
+                      (list 0.0 r) (list 0.0 (- r))
+                      (list d d) (list d (- d))
+                      (list (- d) d) (list (- d) (- d))))
+  (foreach off offsets
+    (setq p (list (+ (car pt) (car off))
+                  (+ (cadr pt) (cadr off))
+                  (if (caddr pt) (caddr pt) 0.0))
+          en (AS:pp-make-text-ex str p h rot lay 7 1
+                 (AS:ensure-vertex-bold-style) 1.0))
+    (if en
+      (progn
+        (setq ed (entget en)
+              ed (AS:set-dxf ed 62 7)
+              ed (AS:set-dxf ed 420 16777215)
+              ed (AS:set-dxf ed 370 13))
+        (if (entmod ed) (entupd en)))))
+  T
+)
+
+(defun AS:pp-place-label (pt outAng str h lay haloLay pts / dirs radii ang rad q box chosen d)
+  (setq dirs (list outAng (+ outAng 0.7853981634) (- outAng 0.7853981634)
+                    (+ outAng 1.5707963268) (- outAng 1.5707963268)
+                    (+ outAng 3.1415926536) (+ outAng 2.3561944902)
+                    (- outAng 2.3561944902))
+        radii (list (* 1.55 h) (* 2.1 h) (* 2.8 h) (* 3.6 h) (* 4.6 h))
+        chosen nil)
+  (foreach rad radii
+    (foreach ang dirs
+      (if (null chosen)
+        (progn
+          (setq q (list (+ (car pt) (* rad (cos ang)))
+                        (+ (cadr pt) (* rad (sin ang))))
+                box (AS:pp-text-box q h str 0.0))
+          (if (and (not (AS:pp-collides box *AS_ANN_BOXES*))
+                   (not (AS:pt-in-poly (car q) (cadr q) pts)))
+            (setq chosen (list q box))
+          )
+        )
+      )
+    )
+  )
+  (if (null chosen)
+    (progn
+      (setq q (list (+ (car pt) (* 5.0 h (cos outAng)))
+                    (+ (cadr pt) (* 5.0 h (sin outAng))))
+            chosen (list q (AS:pp-text-box q h str 0.0)))
+    )
+  )
+  ;; Primero el halo blanco; el numero negro en negrita se coloca encima.
+  (AS:pp-make-white-halo-text str (car chosen) h 0.0 haloLay)
+  (AS:pp-make-bold-text str (car chosen) h 0.0 lay 7 1)
+  (setq *AS_ANN_BOXES* (cons (cadr chosen) *AS_ANN_BOXES*))
+)
+
+(defun AS:pp-vertex (pts i num sc lay haloLay annH / n prev curr next dx1 dy1 l1 dx2 dy2 l2
+                       nx1 ny1 nx2 ny2 ox oy ol ang h r)
+  (setq n (length pts)
+        prev (nth (if (= i 0) (1- n) (1- i)) pts)
+        curr (nth i pts)
+        next (nth (if (= i (1- n)) 0 (1+ i)) pts)
+        dx1 (- (car curr) (car prev)) dy1 (- (cadr curr) (cadr prev))
+        dx2 (- (car next) (car curr)) dy2 (- (cadr next) (cadr curr))
+        l1 (max 1e-9 (sqrt (+ (* dx1 dx1) (* dy1 dy1))))
+        l2 (max 1e-9 (sqrt (+ (* dx2 dx2) (* dy2 dy2))))
+        nx1 (- (/ dy1 l1)) ny1 (/ dx1 l1)
+        nx2 (- (/ dy2 l2)) ny2 (/ dx2 l2)
+        ox (+ nx1 nx2) oy (+ ny1 ny2)
+        ol (sqrt (+ (* ox ox) (* oy oy))))
+  (if (< ol 1e-6) (setq ox nx2 oy ny2 ol 1.0))
+  (setq ox (/ ox ol) oy (/ oy ol)
+        ang (atan oy ox)
+        h annH
+        r (* *CUSTOM_CIRC_MM* (/ sc 1000.0)))
+  ;; Altura exacta de la tabla numerica para esta lamina; no se reduce
+  ;; en funcion de la longitud del lado, para mantener la misma lectura impresa.
+  (setq h annH)
+  (entmakex
+    (list '(0 . "CIRCLE") '(100 . "AcDbEntity") '(410 . "Model")
+          (cons 8 lay) '(62 . 6) '(370 . 13)
+          '(100 . "AcDbCircle")
+          (cons 10 (list (car curr) (cadr curr) 0.0))
+          (cons 40 r)))
+  (AS:pp-place-label curr ang (itoa num) h lay haloLay pts r)
+)
+
+(defun AS:pp-distance (a b dist sc lay pts annH / dx dy len ux uy nx ny ang h str mid
+                         dirs offs tang q box chosen dir off shift width)
+  (setq dx (- (car b) (car a)) dy (- (cadr b) (cadr a))
+        len (max 1e-9 (sqrt (+ (* dx dx) (* dy dy))))
+        ux (/ dx len) uy (/ dy len)
+        nx (- uy) ny ux
+        ang (atan dy dx))
+  ;; Mantener el texto de distancia siempre derecho: atan devuelve angulos
+  ;; entre -PI y PI. Normalizar ambos sentidos evita textos boca abajo.
+  (cond
+    ((> ang 1.5707963268) (setq ang (- ang 3.1415926536)))
+    ((< ang -1.5707963268) (setq ang (+ ang 3.1415926536)))
+  )
+  ;; Distancias con la misma altura impresa de los valores de la tabla.
+  (setq h annH
+        str (rtos dist 2 2)
+        mid (list (* 0.5 (+ (car a) (car b))) (* 0.5 (+ (cadr a) (cadr b))))
+        width (* h (max 1.0 (* 0.68 (strlen str))))
+        dirs (list (list nx ny) (list (- nx) (- ny)))
+        offs (list (* 1.35 h) (* 1.9 h) (* 2.6 h) (* 3.4 h))
+        chosen nil)
+  (foreach off offs
+    (foreach dir dirs
+      (foreach shift (list 0.0 (* 0.22 width) (* -0.22 width))
+        (if (null chosen)
+          (progn
+            (setq q (list (+ (car mid) (* (car dir) off) (* ux shift))
+                          (+ (cadr mid) (* (cadr dir) off) (* uy shift)))
+                  box (AS:pp-text-box q h str ang))
+            (if (not (AS:pp-collides box *AS_ANN_BOXES*))
+              (setq chosen (list q box))
+            )
+          )
+        )
+      )
+    )
+  )
+  (if (null chosen)
+    (progn
+      (setq q (list (+ (car mid) (* nx 4.0 h)) (+ (cadr mid) (* ny 4.0 h)))
+            chosen (list q (AS:pp-text-box q h str ang)))
+    )
+  )
+  (AS:pp-make-text str (car chosen) h ang lay 7 1)
+  (setq *AS_ANN_BOXES* (cons (cadr chosen) *AS_ANN_BOXES*))
+)
+
+(defun AS:pp-draw-table (rBox sc code rows area perimeter lay /
+                           x1 y1 x2 y2 w h boxH innerBottom fillHeight textScale n totalRows rowH txtH headH titleH
+                           ratios xs i x y rec rowTop sumTop bodyTop
+                           baseTxt baseHead baseTitle tableH bounds bgPad maskEnt ssFront)
+  ;; En tablas normales mantiene la altura compacta; en continuacion puede
+  ;; repartir filas por toda la altura util del viewport grande.
+  (setq fillHeight (and *AS_PP_FILL_TABLE_HEIGHT* T)
+        textScale (if (and (numberp *AS_PP_TABLE_TEXT_SCALE*)
+                           (> *AS_PP_TABLE_TEXT_SCALE* 0.1))
+                    *AS_PP_TABLE_TEXT_SCALE* 1.0)
+        x1 (+ (nth 0 rBox) (* 0.004 (- (nth 2 rBox) (nth 0 rBox))))
+        x2 (- (nth 2 rBox) (* 0.004 (- (nth 2 rBox) (nth 0 rBox))))
+        boxH (- (nth 3 rBox) (nth 1 rBox))
+        y2 (- (nth 3 rBox) (* 0.004 boxH))
+        innerBottom (+ (nth 1 rBox) (* 0.004 boxH))
+        w (- x2 x1)
+        h (if fillHeight (- y2 innerBottom) boxH)
+        n (length rows)
+        totalRows (+ n 6)
+        baseTxt (* *CUSTOM_TABLE_MM* textScale (/ sc 1000.0))
+        baseHead (* *CUSTOM_TABLE_HEAD_MM* textScale (/ sc 1000.0))
+        baseTitle (* 1.90 textScale (/ sc 1000.0))
+        ;; La continuacion estira sus filas para ocupar toda la altura util.
+        rowH (if fillHeight (/ h (max 1 totalRows))
+              (min (/ h totalRows) (* 2.25 baseTxt)))
+        txtH (min baseTxt (* 0.58 rowH))
+        headH (min baseHead (* 0.58 rowH))
+        titleH (min baseTitle (* 0.58 rowH))
+        tableH (* rowH totalRows)
+        y1 (- y2 tableH)
+        bounds (list x1 y1 x2 y2)
+        ;; En continuacion, las columnas criticas ganan ancho para evitar cortes.
+        ;; La tabla normal mantiene exactamente las proporciones anteriores.
+        ratios (if fillHeight
+                '(0.07 0.10 0.175 0.25 0.26 0.145)
+                '(0.07 0.12 0.15 0.235 0.245 0.18))
+        xs (list x1))
+  ;; Fondo opaco blanco en Papel, por delante del viewport y debajo de la tabla.
+  (setq maskEnt (AS:pp-make-table-white-solid bounds lay))
+  ;; La primera pasada en Modelo solo calcula limites; no necesita mascara.
+  (if (and *AS_PP_TARGET_LAYOUT* (/= (strcase *AS_PP_TARGET_LAYOUT*) "MODEL"))
+    (if maskEnt
+      (princ "\n[TABLA] Fondo blanco vectorial creado correctamente.")
+      (princ "\n[ERROR] No se pudo crear el fondo blanco; no exportes este plano.")
+    )
+  )
+  (setq x x1)
+  (foreach ratio ratios
+    (setq x (+ x (* w ratio))
+          xs (append xs (list x)))
+  )
+
+  ;; Contorno y separadores horizontales compactos.
+  (AS:pp-make-line (list x1 y2) (list x2 y2) lay 7 15)
+  (AS:pp-make-line (list x1 y1) (list x2 y1) lay 7 15)
+  (AS:pp-make-line (list x1 y1) (list x1 y2) lay 7 15)
+  (AS:pp-make-line (list x2 y1) (list x2 y2) lay 7 15)
+  (setq i 1)
+  (while (< i totalRows)
+    (setq y (- y2 (* i rowH)))
+    (AS:pp-make-line (list x1 y) (list x2 y) lay 7 9)
+    (setq i (1+ i))
+  )
+
+  ;; Columnas desde el encabezado hasta el final de los datos.
+  ;; Las dos filas del resumen quedan fusionadas salvo la columna de valores.
+  (setq bodyTop (- y2 (* 2 rowH))
+        sumTop (- y2 (* (+ 3 n) rowH)))
+  (setq i 1)
+  (while (< i 6)
+    (AS:pp-make-line (list (nth i xs) bodyTop) (list (nth i xs) sumTop) lay 7 9)
+    (setq i (1+ i))
+  )
+  (AS:pp-make-line (list (nth 5 xs) sumTop) (list (nth 5 xs) y1) lay 7 9)
+
+  ;; Dos encabezados superiores, como en la tabla del PDF.
+  (AS:pp-make-table-text (strcat "CODIGO: " code)
+    (list (* 0.5 (+ x1 x2)) (- y2 (* 0.5 rowH)) 0.0)
+    titleH 0.0 lay 7 1)
+  (AS:pp-make-table-text "CUADRO DE COORDENADAS UTM (WGS 84) - 17S"
+    (list (* 0.5 (+ x1 x2)) (- y2 (* 1.5 rowH)) 0.0)
+    titleH 0.0 lay 7 1)
+
+  ;; Encabezados: los angulos aparecen SOLO en esta tabla, nunca en el plano.
+  (setq rowTop (- y2 (* 2 rowH))
+        i 0)
+  (foreach rec '("VERT." "LADO" "ANGULO" "ESTE" "NORTE" "DIST.(m)")
+    (AS:pp-make-table-text rec
+      (list (* 0.5 (+ (nth i xs) (nth (1+ i) xs))) (- rowTop (* 0.5 rowH)) 0.0)
+      headH 0.0 lay 7 1)
+    (setq i (1+ i))
+  )
+
+  ;; Filas: (vertice, lado siguiente, angulo DMS, este, norte, distancia).
+  (setq i 0)
+  (foreach rec rows
+    (setq y (- rowTop (* (+ i 1.5) rowH)))
+    (AS:pp-make-table-text (itoa (nth 0 rec))
+      (list (* 0.5 (+ (nth 0 xs) (nth 1 xs))) y 0.0) txtH 0.0 lay 7 1)
+    (AS:pp-make-table-text (strcat (itoa (nth 0 rec)) "-" (itoa (nth 1 rec)))
+      (list (* 0.5 (+ (nth 1 xs) (nth 2 xs))) y 0.0) txtH 0.0 lay 7 1)
+    (AS:pp-make-table-text (nth 2 rec)
+      (list (* 0.5 (+ (nth 2 xs) (nth 3 xs))) y 0.0) txtH 0.0 lay 7 1)
+    (AS:pp-make-table-text (AS:pp-format-coord (nth 3 rec))
+      (list (* 0.5 (+ (nth 3 xs) (nth 4 xs))) y 0.0) txtH 0.0 lay 7 1)
+    (AS:pp-make-table-text (AS:pp-format-coord (nth 4 rec))
+      (list (* 0.5 (+ (nth 4 xs) (nth 5 xs))) y 0.0) txtH 0.0 lay 7 1)
+    (AS:pp-make-table-text (rtos (nth 5 rec) 2 2)
+      (list (* 0.5 (+ (nth 5 xs) (nth 6 xs))) y 0.0) txtH 0.0 lay 7 1)
+    (setq i (1+ i))
+  )
+
+  ;; Resumen, de arriba hacia abajo: area total, area afectada, perimetro.
+  (AS:pp-make-table-text "AREA TOTAL DEL PREDIO (Ha)"
+    (list (+ (nth 1 xs) (* 0.012 w)) (+ y1 (* 2.5 rowH)) 0.0)
+    headH 0.0 lay 7 0)
+  (AS:pp-make-table-text (if *AS_PP_TOTAL_AREA_HA* (rtos *AS_PP_TOTAL_AREA_HA* 2 3) "--")
+    (list (* 0.5 (+ (nth 5 xs) (nth 6 xs))) (+ y1 (* 2.5 rowH)) 0.0)
+    headH 0.0 lay 7 1)
+  (AS:pp-make-table-text "AREA DE AFECTACION (Ha)"
+    (list (+ (nth 1 xs) (* 0.012 w)) (+ y1 (* 1.5 rowH)) 0.0)
+    headH 0.0 lay 7 0)
+  (AS:pp-make-table-text (rtos (/ area 10000.0) 2 4)
+    (list (* 0.5 (+ (nth 5 xs) (nth 6 xs))) (+ y1 (* 1.5 rowH)) 0.0)
+    headH 0.0 lay 7 1)
+  (AS:pp-make-table-text "PERIMETRO DE AFECTACION (m.)"
+    (list (+ (nth 1 xs) (* 0.012 w)) (+ y1 (* 0.5 rowH)) 0.0)
+    headH 0.0 lay 7 0)
+  (AS:pp-make-table-text (rtos perimeter 2 2)
+    (list (* 0.5 (+ (nth 5 xs) (nth 6 xs))) (+ y1 (* 0.5 rowH)) 0.0)
+    headH 0.0 lay 7 1)
+  ;; Las lineas y textos se suben despues de la mascara para que queden legibles.
+  (if (and *AS_PP_TARGET_LAYOUT*
+           (setq ssFront (ssget "_X"
+             (list '(0 . "LINE,TEXT") (cons 8 lay)
+                   (cons 410 *AS_PP_TARGET_LAYOUT*)))))
+    (command "_.DRAWORDER" ssFront "" "_F")
+  )
+  bounds
+)
+(defun AS:pp-grid-line (p1 p2 lay)
+  (entmakex
+    (list '(0 . "LINE") '(100 . "AcDbEntity") '(410 . "Model")
+          (cons 8 lay) '(62 . 8) '(370 . 9) '(100 . "AcDbLine")
+          (cons 10 p1) (cons 11 p2)))
+)
+
+;; Grilla en Modelo para que el hatch y las anotaciones queden visualmente encima.
+;; Las etiquetas E/N permanecen en Espacio Papel junto al borde del viewport.
+(defun AS:pp-grid-back (layName vpEnt cxOpt cyOpt gridLay /
+                        ed p10 vpW vpH vh cen cx cy x1 x2 y1 y2
+                        pxL pxR pyB pyT interval v px py mrg lbl ss oldTab)
+  (AS:clear-grid layName)
+  (if (and *GRILLA_ACTIVA* vpEnt)
+    (progn
+      (setq ed (entget vpEnt)
+            p10 (cdr (assoc 10 ed))
+            vpW (cdr (assoc 40 ed))
+            vpH (cdr (assoc 41 ed))
+            vh (cdr (assoc 45 ed)))
+      (if (and p10 vpW vpH vh (> vh 0.0) (> vpW 1.0) (> vpH 1.0))
+        (progn
+          (AS:ensure-layer-ex gridLay 8 nil 1)
+          (AS:ensure-layer-ex *CAPA_GRILLA* 7 nil 1)
+          (setq cen (if (and cxOpt cyOpt) (list cxOpt cyOpt) (AS:vp-model-center vpEnt))
+                cx (car cen) cy (cadr cen)
+                x1 (- cx (* 0.5 vh (/ vpW vpH)))
+                x2 (+ cx (* 0.5 vh (/ vpW vpH)))
+                y1 (- cy (* 0.5 vh)) y2 (+ cy (* 0.5 vh))
+                pxL (- (car p10) (* 0.5 vpW))
+                pxR (+ (car p10) (* 0.5 vpW))
+                pyB (- (cadr p10) (* 0.5 vpH))
+                pyT (+ (cadr p10) (* 0.5 vpH))
+                interval (if *GRILLA_INTERVALO* *GRILLA_INTERVALO*
+                           (AS:nice-interval (* *GRILLA_MM* (/ vh vpH))))
+                mrg 3.0
+                oldTab (getvar "CTAB"))
+          ;; Primera pasada: lineas en Modelo. Asi pueden quedar debajo del hatch.
+          (setvar "CTAB" "Model")
+          (setq v (* interval (1+ (fix (/ x1 interval)))))
+          (while (< v x2)
+            (AS:pp-grid-line (list v y1 0.0) (list v y2 0.0) gridLay)
+            (setq v (+ v interval))
+          )
+          (setq v (* interval (1+ (fix (/ y1 interval)))))
+          (while (< v y2)
+            (AS:pp-grid-line (list x1 v 0.0) (list x2 v 0.0) gridLay)
+            (setq v (+ v interval))
+          )
+          ;; Segunda pasada: etiquetas E/N en Papel, pegadas al borde del viewport.
+          (setvar "CTAB" oldTab)
+          (command "_.PSPACE")
+          (setq v (* interval (1+ (fix (/ x1 interval)))))
+          (while (< v x2)
+            (setq px (+ (car p10) (* (- v cx) (/ vpH vh)))
+                  lbl (strcat "E-" (rtos v 2 0)))
+            (if (and (> px (+ pxL mrg)) (< px (- pxR mrg)))
+              (progn
+                (AS:grid-text lbl (list (- px 0.8) (- pyT 1.5) 0.0) (/ pi 2.0) 2)
+                (AS:grid-text lbl (list (- px 0.8) (+ pyB 1.5) 0.0) (/ pi 2.0) 0)
+              )
+            )
+            (setq v (+ v interval))
+          )
+          (setq v (* interval (1+ (fix (/ y1 interval)))))
+          (while (< v y2)
+            (setq py (+ (cadr p10) (* (- v cy) (/ vpH vh)))
+                  lbl (strcat "N-" (rtos v 2 0)))
+            (if (and (> py (+ pyB mrg)) (< py (- pyT mrg)))
+              (progn
+                (AS:grid-text lbl (list (+ pxL 1.5) (+ py 0.8) 0.0) 0.0 0)
+                (AS:grid-text lbl (list (- pxR 1.5) (+ py 0.8) 0.0) 0.0 2)
+              )
+            )
+            (setq v (+ v interval))
+          )
+          ;; Orden visual: DRAWORDER se ejecuta con Modelo activo.
+          (setq ss (ssget "_X" (list (cons 8 gridLay) '(410 . "Model"))))
+          (if ss
+            (progn
+              (setvar "CTAB" "Model")
+              (command "_.DRAWORDER" ss "" "_B")
+              (setvar "CTAB" oldTab)
+              (command "_.PSPACE")
+            )
+          )
+        )
+      )
+    )
+  )
+)
+(defun AS:generate-custom-fullpp-CORE(code sc polyLay hatchLay vertLay rBox rectLay / distLay haloLay tableLay gridLay ss i n en pts ptsList
+                                      idx j cnt rows area perimeter prev next d ang tableBounds annH annBase annRowH
+                                      annVertBase annDistBase annVertH annDistH
+                                      totalVerts totalRows tableBoxH
+                                      angleSecs angleSec angleSum angleTarget vpData vpMain vpUbic vpTabla oldTab
+                                      paperOk paperWin vpTablaFit paperOrderOK tableSolidSS)
+  (setq hatchLay (if (and hatchLay (/= hatchLay "")) hatchLay
+                   (strcat "AUTO_SEC_" code "_HATCH"))
+        vertLay (if (and vertLay (/= vertLay "")) vertLay
+                  (strcat "AUTO_SEC_" code "_VERT"))
+        distLay (strcat "AUTO_SEC_" code "_ANOT_DIST")
+        haloLay (strcat vertLay "_HALO")
+        tableLay (strcat "AUTO_SEC_" code "_ANOT_TABLA")
+        gridLay (strcat "AUTO_SEC_" code "_GRILLA")
+        *AS_LAST_VERT_LAYER* vertLay
+        *AS_LAST_HALO_LAYER* haloLay
+        *AS_LAST_DIST_LAYER* distLay
+        *AS_LAST_TABLE_LAYER* tableLay
+        *AS_LAST_KM_LAYER* nil
+        *AS_LAST_GRID_LAYER* gridLay
+        rectLay (if (and rectLay (/= rectLay ""))
+                  rectLay
+                  (strcat "AUTO_SEC_" code "_CUADRO"))
+        *VERT_INICIO* *CUSTOM_START*
+        *AS_ANN_BOXES* nil
+        ptsList nil rows nil area 0.0 perimeter 0.0 idx 1 cnt 0 paperOk nil)
+  (foreach en (list vertLay haloLay distLay tableLay gridLay)
+    (AS:ensure-layer-ex en 7 nil 1)
+    (AS:clear-layer en)
+  )
+  (setq ss (ssget "_X" (list '(0 . "LWPOLYLINE") (cons 8 polyLay) '(410 . "Model"))))
+  (if ss
+    (progn
+      (setq i 0 n (sslength ss))
+      (while (< i n)
+        (setq pts (AS:clean-poly-pts (AS:poly-pts (ssname ss i)) *VERT_MIN_DIST*))
+        (if (and pts (>= (length pts) 3))
+          (setq ptsList (append ptsList (list (AS:orient-cw pts))))
+        )
+        (setq i (1+ i))
+      )
+    )
+  )
+  (if (null ptsList)
+    (progn (princ "\n[ERROR] FULLPP propio: no se encontraron polilineas del sector.") nil)
+    (progn
+      ;; Igualar numeros y distancias al texto de las filas de la tabla.
+      ;; Se replica exactamente la formula de AS:pp-draw-table para este sector.
+      (setq totalVerts 0)
+      (foreach pts ptsList
+        (setq totalVerts (+ totalVerts (length pts)))
+      )
+      (setq totalRows (+ totalVerts 5)
+            annBase (* *CUSTOM_TABLE_MM* (/ sc 1000.0))
+            annVertBase (* (max 1.90 (min 1.95 (* 1.10 (AS:adaptive-vertex-mm (car ptsList) sc)))) (/ sc 1000.0))
+            annDistBase (* (max 1.45 *CUSTOM_DIST_MM*) (/ sc 1000.0))
+            tableBoxH (if rBox (- (nth 3 rBox) (nth 1 rBox)) 0.0)
+            ;; La altura de los rótulos del mapa no se comprime por el número
+            ;; de filas de la tabla: se controla en mm de papel para ser legible.
+            annH annBase
+            annVertH annVertBase
+            annDistH annDistBase)
+      (setq oldTab (getvar "CTAB"))
+      (setvar "CTAB" "Model")
+      (setq *AS_ANN_BOXES* (AS:pp-existing-boxes))
+      (foreach pts ptsList
+        (setq n (length pts)
+              area (+ area (nth 4 (AS:poly-metrics pts)))
+              j 0 angleSecs nil angleSum 0
+              angleTarget (* (- n 2) 648000))
+        ;; Calcula los angulos redondeados primero; el ultimo absorbe el
+        ;; residuo de redondeo para que la suma cierre exactamente.
+        (while (< j n)
+          (setq angleSecs (append angleSecs (list (AS:pp-angle-seconds pts j)))
+                j (1+ j))
+        )
+        (setq j 0)
+        (while (< j n)
+          (setq prev (nth j pts)
+                next (nth (if (= j (1- n)) 0 (1+ j)) pts)
+                d (AS:dist2d prev next)
+                angleSec (if (= j (1- n))
+                           (- angleTarget angleSum)
+                           (nth j angleSecs))
+                angleSum (+ angleSum angleSec)
+                ang (AS:pp-seconds-dms angleSec))
+          (AS:pp-vertex pts j idx sc vertLay haloLay annVertH)
+          (setq rows (append rows (list (list idx
+                                             (if (= j (1- n)) (- idx j) (1+ idx))
+                                             ang (car prev) (cadr prev) d)))
+                perimeter (+ perimeter d)
+                idx (1+ idx)
+                cnt (1+ cnt)
+                j (1+ j))
+        )
+      )
+      ;; Segunda pasada global: ahora que TODOS los vertices estan reservados,
+      ;; ubicar las distancias evitando sus cajas. La jerarquia favorece vertices.
+      (foreach pts ptsList
+        (setq n (length pts) j 0)
+        (while (< j n)
+          (setq prev (nth j pts)
+                next (nth (if (= j (1- n)) 0 (1+ j)) pts)
+                d (AS:dist2d prev next))
+          (AS:pp-distance prev next d sc distLay pts annDistH)
+          (setq j (1+ j))
+        )
+      )
+      ;; 1) Calcula/dibuja temporalmente la tabla en Modelo solo para obtener
+      ;;    sus limites exactos. Se conserva hasta confirmar que Papel esta listo.
+      (setq *AS_PP_TARGET_LAYOUT* nil
+            tableBounds (if rBox (AS:pp-draw-table rBox sc code rows area perimeter tableLay)))
+      ;; 2) Ajusta el rectangulo cian guia a los limites de la tabla especifica.
+      (if tableBounds (AS:update-table-guide-rect rectLay tableBounds))
+
+      ;; 3) Crear la tabla final directamente en Espacio Papel. Asi ningun objeto
+      ;;    del Modelo (grilla, hatch, poligonos, otras capas) puede colarse en ella.
+      (setvar "CTAB" oldTab)
+      (if (/= (strcase oldTab) "MODEL")
+        (progn
+          (command "_.PSPACE")
+          (setq vpData (AS:find-vps oldTab)
+                vpMain (nth 0 vpData) vpUbic (nth 1 vpData) vpTabla (nth 2 vpData))
+          (if *GRILLA_ACTIVA* (AS:pp-grid-back oldTab vpMain nil nil gridLay))
+          (if vpMain
+            (AS:set-vp-only-layers vpMain
+              (AS:build-keep-layers-map polyLay hatchLay vertLay))
+          )
+          (if vpUbic
+            (AS:vp-freeze-layers vpUbic
+              (list vertLay haloLay distLay tableLay gridLay "VERTICES" "DISTANCIA" "ANGULOS" "DATOS_TECNICOS"))
+          )
+          (AS:ensure-layer-ex *CAPA_VP_TABLA* *CUADRO_COLOR_ACI* nil 0)
+          (AS:ensure-layer-ex tableLay 7 nil 1)
+          (setq paperWin
+            (if (and vpTabla tableBounds)
+              (AS:pp-paper-anchor-from-vp vpTabla tableBounds oldTab)
+              (if tableBounds
+                (AS:pp-paper-anchor-from-existing-table tableLay oldTab tableBounds)
+                nil
+              )
+            )
+          )
+          (if (and paperWin tableBounds)
+            (progn
+              (setq paperOrderOK (AS:pp-set-paper-over-viewports oldTab))
+              (if (not paperOrderOK)
+                (AS:pp-abort-model-table tableLay)
+                (progn
+                  ;; Ajuste fisico de TODOS los viewports CUADROS/AUTO_VP_TABLA:
+                  ;; redimensionar marco y recorte; ocultar totalmente su contenido.
+                  (setq vpTablaFit (AS:pp-adjust-all-table-viewports oldTab tableBounds))
+                  (if (or (null vpTabla) (= (car vpTablaFit) 0))
+                    (princ "\n[AVISO] No se encontro un viewport CUADROS/AUTO_VP_TABLA ajustable; la tabla en Papel llevara mascara opaca.")
+                  )
+                  ;; Limpiar toda el area reservada en Papel antes de volver a enmascarar.
+                  (AS:pp-clear-paper-window oldTab paperWin)
+                  ;; Reemplazar la tabla antigua y crear una unica tabla opaca en Papel.
+                  (AS:clear-layer tableLay)
+                  (AS:clear-layer-on-layout tableLay oldTab)
+                  (setq *AS_PP_TARGET_LAYOUT* oldTab)
+                  (AS:pp-draw-table rBox sc code rows area perimeter tableLay)
+                  (command "_.REGENALL")
+                  (setq tableSolidSS
+                    (ssget "_X" (list '(0 . "SOLID") (cons 8 tableLay) (cons 410 oldTab))))
+                  (if (and tableSolidSS
+                           vpTablaFit
+                           (> (car vpTablaFit) 0)
+                           (> (cadr vpTablaFit) 0))
+                    (progn
+                      (setq paperOk T)
+                      (princ "\n[FULLPP OK] Fondo blanco confirmado; viewport CUADROS ajustado y apagado; tabla creada en Papel.")
+                    )
+                    (progn
+                      (setq paperOk nil)
+                      (princ "\n[ERROR FULLPP] No se verifico el fondo SOLID o el ajuste/apagado de CUADROS.")
+                      (princ "\nNo exportes este sector. Ejecuta DIAG_TABLA_VP y revisa los mensajes anteriores.")
+                    )
+                  )
+                )
+              )
+            )
+            (princ "\n[ERROR] No hay ancla de Papel para la tabla; revisa MARCAR_CUADRO_TABLA.")
+          )
+          (setq *AS_PP_TARGET_LAYOUT* nil
+                *AS_PP_MAP_SCALE* 1.0)
+          (command "_.PSPACE")
+          (command "_.ZOOM" "_E")
+        )
+      )
+      (princ (strcat "\n[FULLPP PROPIO] " code ": " (itoa cnt)
+                     " vertices numerados desde el sur, distancias en texto y tabla UTM con angulos interiores."
+                     " Alturas adaptativas: vertices hasta " (rtos *CUSTOM_VERT_MM* 2 2) " mm; cotas hasta "
+                     (rtos *CUSTOM_DIST_MM* 2 2) " mm."))
+      (if *GRILLA_ACTIVA* (princ " Grilla al fondo."))
+      (if (= (strcase oldTab) "MODEL") T paperOk)
+    )
+  )
+)
+(defun AS:clear-custom-output-for-code (code / lay tableLay)
+  (setq tableLay (strcat "AUTO_SEC_" code "_ANOT_TABLA"))
+  (foreach lay (list (strcat "AUTO_SEC_" code "_ANOT_VERT")
+                     (strcat "AUTO_SEC_" code "_ANOT_VERT_HALO")
+                     (strcat "AUTO_SEC_" code "_VERT_HALO")
+                     (strcat "AUTO_SEC_" code "_ANOT_DIST")
+                     tableLay
+                     (strcat "AUTO_SEC_" code "_GRILLA"))
+    (AS:clear-layer lay)
+  )
+  (AS:clear-layer-on-layout tableLay code)
+)
+(defun c:FULLPP_AUTO (/ info code sc pBox rBox polyLay hatchLay vertLay rectLay)
+  (setq info (AS:resolve-active-sector)
+        code (nth 0 info) sc (nth 1 info)
+        pBox (nth 2 info) rBox (nth 3 info) polyLay (nth 4 info)
+        rectLay (if (nth 0 info)
+                  (strcat "AUTO_SEC_" (nth 0 info) "_CUADRO")
+                  *CAPA_CUADRO_GUIA*))
+  (if (and code (null polyLay))
+    (setq polyLay (strcat "AUTO_SEC_" code "_POLY"))
+  )
+  (if (and code sc polyLay rBox)
+    (progn
+      (if (null (AS:layer-poly-bbox rectLay)) (setq rectLay *CAPA_CUADRO_GUIA*))
+      (if (/= (strcase (getvar "CTAB")) (strcase code)) (setvar "CTAB" code))
+      (command "_.PSPACE")
+      (setq hatchLay (strcat "AUTO_SEC_" code "_HATCH")
+            vertLay (strcat "AUTO_SEC_" code "_VERT"))
+      (if (null (tblsearch "LAYER" hatchLay)) (setq hatchLay *CAPA_HATCH*))
+      (if (null (tblsearch "LAYER" vertLay)) (setq vertLay *CAPA_VERTICES*))
+      (AS:generate-custom-fullpp code sc polyLay hatchLay vertLay rBox rectLay)
+    )
+    (princ "\n[AVISO] No se pudo identificar el sector activo. Abre su layout generado y ejecuta FULLPP_AUTO.")
+  )
+  (princ)
+)
+
+;; ---------- PDFs individuales con el nombre del layout ----------
+
+(defun AS:get-sino (prompt default / ans key)
+  ;; Normaliza tanto la palabra completa como su abreviatura S/N.
+  ;; Algunas sesiones de getkword devuelven la abreviatura tal como se tecleo.
+  (initget "Si No")
+  (setq ans (getkword prompt)
+        key (if ans (strcase (AS:trim ans)) ""))
+  (cond
+    ((member key '("S" "SI" "Y" "YES")) "Si")
+    ((member key '("N" "NO")) "No")
+    (T default)
+  )
+)
+
+(defun AS:safe-filename (s / i n ch out)
+  (setq out "" i 1 n (strlen s))
+  (while (<= i n)
+    (setq ch (substr s i 1))
+    (setq out (strcat out (if (wcmatch ch "[\\/:*?\"<>|]") "_" ch)))
+    (setq i (1+ i))
+  )
+  out
+)
+
+;; Ruta <dir><nombre>.pdf ; si ya existe intenta borrarla (re-exportar) y si no puede, agrega _2
+(defun AS:export-path (dir name / p)
+  (setq p (strcat dir (AS:safe-filename name) ".pdf"))
+  (if (findfile p)
+    (progn
+      (if (boundp 'vl-file-delete) (vl-file-delete p))
+      (if (findfile p)
+        (setq p (AS:unique-pdf-path dir (AS:safe-filename name)))
+      )
+    )
+  )
+  p
+)
+
+;; Con el MSPACE activo en el viewport vpEnt: encuadra la ventana (x1 y1)-(x2 y2) con
+;; la escala que hace caber toda la ventana, pegando su ESQUINA SUPERIOR (izquierda,
+;; derecha o centro segun *TABLA_ANCLA*) a la esquina superior del viewport.
+(defun AS:vp-zoom-anchored (vpEnt x1 y1 x2 y2 / ed vpW vpH m wx wy s vw vh cx cy tmp mode)
+  (if (> x1 x2) (setq tmp x1 x1 x2 x2 tmp))
+  (if (> y1 y2) (setq tmp y1 y1 y2 y2 tmp))
+  (setq ed (entget vpEnt)
+        vpW (cdr (assoc 40 ed))
+        vpH (cdr (assoc 41 ed))
+        m (if *TABLA_MARGEN_MM* *TABLA_MARGEN_MM* 0.0)
+        wx (- x2 x1)
+        wy (- y2 y1)
+        mode (strcase (if *TABLA_ANCLA* *TABLA_ANCLA* "IZQ")))
+  (if (and vpW vpH (> vpW (* 2.0 m)) (> vpH (* 2.0 m)) (> wx 1e-9) (> wy 1e-9))
+    (progn
+      (setq s  (min (/ (- vpW (* 2.0 m)) wx) (/ (- vpH (* 2.0 m)) wy))
+            vw (/ vpW s)
+            vh (/ vpH s)
+            cx (cond
+                 ((= mode "DER") (- (+ x2 (/ m s)) (* 0.5 vw)))
+                 ((= mode "CEN") (* 0.5 (+ x1 x2)))
+                 (T              (+ (- x1 (/ m s)) (* 0.5 vw)))
+               )
+            cy (- (+ y2 (/ m s)) (* 0.5 vh)))
+      (command "_.ZOOM" "_C" (list cx cy 0.0) (rtos vh 2 8))
+    )
+    ;; Respaldo: ventana normal si algo no es valido
+    (command "_.ZOOM" "_W" (list x1 y1 0.0) (list x2 y2 0.0))
+  )
+)
+
+;; Separa los textos de BG_84 en una capa propia para poder ocultarlos
+;; unicamente en el viewport pequeno, manteniendo visibles sus polilineas.
+(defun AS:split-bg84-text-layer (/ srcRec dstEnt dstRec ss i en ed moved code srcVal)
+  (setq moved 0
+        srcRec (tblsearch "LAYER" "BG_84"))
+  (if srcRec
+    (progn
+      (AS:ensure-layer-ex "BG_84_TEXTO" 7 nil 1)
+      (setq dstEnt (tblobjname "LAYER" "BG_84_TEXTO")
+            dstRec (if dstEnt (entget dstEnt) nil))
+      ;; Heredar apariencia/impresion de BG_84 sin heredar su estado de
+      ;; congelacion por viewport. La nueva capa queda disponible en los
+      ;; viewports generales y se congela solo en el localizador.
+      (if dstRec
+        (progn
+          (foreach code '(62 6 370 420 440 290 390)
+            (setq srcVal (assoc code srcRec))
+            (if srcVal (setq dstRec (AS:set-dxf dstRec code (cdr srcVal))))
+          )
+          (entmod dstRec)
+        )
+      )
+      (setq ss (ssget "_X" (list (cons 8 "BG_84")
+                                  (cons 0 "TEXT,MTEXT,ATTRIB")
+                                  '(410 . "Model"))))
+      (if ss
+        (progn
+          (setq i 0)
+          (while (< i (sslength ss))
+            (setq en (ssname ss i) ed (entget en))
+            (if (and ed (entmod (AS:set-dxf ed 8 "BG_84_TEXTO")))
+              (progn (entupd en) (setq moved (1+ moved)))
+            )
+            (setq i (1+ i))
+          )
+        )
+      )
+      (if (> moved 0)
+        (princ (strcat "\n[BG_84] Textos separados a BG_84_TEXTO: " (itoa moved)
+                       ". Polilineas permanecen en BG_84."))
+      )
+    )
+  )
+  moved
+)
+
+;; Congela (solo congela, no toca otras capas) capas en el viewport vpEnt
+(defun AS:vp-freeze-layers (vpEnt layers / ed vpId status locked frzStr lay)
+  (AS:split-bg84-text-layer)
+  (command "_.PSPACE")
+  (setq vpId (AS:ensure-vp-on vpEnt)
+        ed (entget vpEnt)
+        status (if (assoc 90 ed) (cdr (assoc 90 ed)) 0)
+        locked (/= 0 (logand status 16384))
+        frzStr "")
+  (if (and vpId (> vpId 1))
+    (progn
+      (foreach lay layers
+        (if (and lay (/= lay "") (tblsearch "LAYER" lay))
+          (setq frzStr (if (= frzStr "") lay (strcat frzStr "," lay)))
+        )
+      )
+      (if (/= frzStr "")
+        (progn
+          (if locked (command "_.-VPORTS" "_L" "_OFF" vpEnt ""))
+          (command "_.MSPACE")
+          (setvar "CVPORT" vpId)
+          (command "_.VPLAYER" "_F" frzStr "_C" "")
+          (while (> (getvar "CMDACTIVE") 0) (command ""))
+          (command "_.PSPACE")
+          (if locked (command "_.-VPORTS" "_L" "_ON" vpEnt ""))
+        )
+      )
+    )
+  )
+)
+
+;; Descongela (solo descongela, no congela nada) capas en el viewport vpEnt
+(defun AS:vp-thaw-layers (vpEnt layers / ed vpId status locked keepStr lay)
+  (command "_.PSPACE")
+  (setq vpId (AS:ensure-vp-on vpEnt)
+        ed (entget vpEnt)
+        status (if (assoc 90 ed) (cdr (assoc 90 ed)) 0)
+        locked (/= 0 (logand status 16384))
+        keepStr "")
+  (if (and vpId (> vpId 1))
+    (progn
+      (foreach lay layers
+        (AS:ensure-existing-layer-on lay)
+        (if (and lay (/= lay "") (tblsearch "LAYER" lay))
+          (setq keepStr (if (= keepStr "") lay (strcat keepStr "," lay)))
+        )
+      )
+      (if (/= keepStr "")
+        (progn
+          (if locked (command "_.-VPORTS" "_L" "_OFF" vpEnt ""))
+          (command "_.MSPACE")
+          (setvar "CVPORT" vpId)
+          (command "_.VPLAYER" "_T" keepStr "_C" "")
+          (while (> (getvar "CMDACTIVE") 0) (command ""))
+          (command "_.PSPACE")
+          (if locked (command "_.-VPORTS" "_L" "_ON" vpEnt ""))
+        )
+      )
+    )
+  )
+)
+
+
+;; =====================================================================
+;; COMANDO 3: AJUSTAR_FULLPP (Corrige textos gigantes + encaja tabla)
+;; =====================================================================
+
+(defun AS:ajustar-core (targetLay sc pBox rBox polyLay mmVert mmAng mmDist ssNew
+                        / oldCmd oldOsm ptLists
+                          hVert hAng hDist hNew rs r
+                          px1 py1 px2 py2 pMargin sx1 sy1 sx2 sy2
+                          ss i n en ed typ lay b cx cy sub subEd
+                          cntVert cntAng cntDist cntCirc cntMov cntSkip cntBlack cntTbl
+                          tMinX tMinY tMaxX tMaxY tCnt ti
+                          vps vpMain vpUbic vpTabla)
+  (setq oldCmd (getvar "CMDECHO")
+        oldOsm (getvar "OSMODE"))
+
+  (if (or (null sc) (null pBox))
+    (princ "\n[AVISO] No se detecto sector activo. Ejecuta PROBAR_SECTOR o parate en un layout generado.")
+    (progn
+      (setq hVert (* mmVert (/ sc 1000.0))
+            hAng  (* mmAng  (/ sc 1000.0))
+            hDist (* mmDist (/ sc 1000.0)))
+
+      (setvar "CMDECHO" 0)
+      (setvar "OSMODE" 0)
+
+      ;; Asegurar que VERTICES, ANGULOS, DISTANCIA y DATOS_TECNICOS esten encendidas/descongeladas
+      (AS:ensure-fullpp-layers)
+
+      ;; Vertices de la poligonal verde (para acercar los textos a su vertice / lado)
+      (if (null polyLay) (setq polyLay *CAPA_POLY2D*))
+      (setq ptLists (AS:layer-ptlists polyLay))
+      (setq *AS_DISTUSED* nil)
+      (if (null ptLists)
+        (princ "\n  [AVISO] No se hallaron los vertices de la poligonal verde: se achica el texto pero no se reposiciona.")
+      )
+
+      ;; 1. Ajustar textos y circulos en capas VERTICES, ANGULOS y DISTANCIA
+      (setq px1 (nth 0 pBox) py1 (nth 1 pBox) px2 (nth 2 pBox) py2 (nth 3 pBox)
+            pMargin (max 15.0 (* 0.50 (max (- px2 px1) (- py2 py1))) (* 20.0 (/ sc 1000.0)))
+            sx1 (- px1 pMargin) sy1 (- py1 pMargin)
+            sx2 (+ px2 pMargin) sy2 (+ py2 pMargin)
+            cntVert 0 cntAng 0 cntDist 0 cntCirc 0 cntMov 0 cntSkip 0 cntBlack 0 cntTbl 0)
+
+      (setq ss (AS:fullpp-ss ssNew "VERTICES,ANGULOS,DISTANCIA"))
+      (if ss
+        (progn
+          (setq i 0 n (sslength ss))
+          (while (< i n)
+            (setq en  (ssname ss i)
+                  ed  (entget en)
+                  typ (cdr (assoc 0 ed))
+                  lay (strcase (cdr (assoc 8 ed)))
+                  b   (AS:ent-bbox en)
+                  rs  nil)
+            (if b
+              (progn
+                (setq cx (* 0.5 (+ (nth 0 b) (nth 2 b)))
+                      cy (* 0.5 (+ (nth 1 b) (nth 3 b))))
+                (if (and (>= cx sx1) (<= cx sx2) (>= cy sy1) (<= cy sy2))
+                  (progn
+                    (setq hNew (cond ((= lay "VERTICES") hVert)
+                                     ((= lay "ANGULOS")  hAng)
+                                     (T                  hDist)))
+                    (cond
+                      ((or (= typ "TEXT") (= typ "MTEXT"))
+                        (setq rs (list (AS:fit-any en hNew lay ptLists *TEXTOS_A_NEGRO*)))
+                      )
+                      ((and (= typ "CIRCLE") (= lay "VERTICES"))
+                        (if (> (cdr (assoc 40 ed)) (* 0.60 hVert))
+                          (progn
+                            (entmod (AS:set-dxf ed 40 (* 0.35 hVert)))
+                            (entupd en)
+                            (setq cntCirc (1+ cntCirc))
+                          )
+                        )
+                      )
+                      ((and (= typ "INSERT") (= (cdr (assoc 66 ed)) 1))
+                        (setq sub (entnext en))
+                        (while (and sub (/= (cdr (assoc 0 (setq subEd (entget sub)))) "SEQEND"))
+                          (if (= (cdr (assoc 0 subEd)) "ATTRIB")
+                            (setq rs (cons (AS:fit-any sub hNew lay ptLists *TEXTOS_A_NEGRO*) rs))
+                          )
+                          (setq sub (entnext sub))
+                        )
+                        (entupd en)
+                      )
+                    )
+                    (foreach r rs
+                      (if (> r 0)
+                        (progn
+                          (cond
+                            ((= lay "VERTICES") (setq cntVert (1+ cntVert)))
+                            ((= lay "ANGULOS")  (setq cntAng  (1+ cntAng)))
+                            (T                  (setq cntDist (1+ cntDist)))
+                          )
+                          (if (= r 2) (setq cntMov (1+ cntMov)))
+                          (if *TEXTOS_A_NEGRO* (setq cntBlack (1+ cntBlack)))
+                        )
+                        (setq cntSkip (1+ cntSkip))
+                      )
+                    )
+                  )
+                )
+              )
+            )
+            (setq i (1+ i))
+          )
+        )
+      )
+
+      ;; 2. Detectar tabla generada en capa DATOS_TECNICOS cerca del rectangulo guia
+      ;;    (y pasar sus textos a negro con lineweight fino)
+      (setq ti (AS:scan-table rBox *TEXTOS_A_NEGRO* ssNew)
+            tMinX (nth 0 ti) tMinY (nth 1 ti) tMaxX (nth 2 ti) tMaxY (nth 3 ti)
+            tCnt (nth 4 ti) cntTbl (nth 5 ti)
+            cntBlack (+ cntBlack (nth 6 ti)))
+
+      ;; 3. Volver al Layout: descongelar capas FULLPP en vpMain y encajar vpTabla
+      (if (and targetLay (AS:layout-exists-p targetLay))
+        (progn
+          (setvar "CTAB" targetLay)
+          (command "_.PSPACE")
+          (setq vps (AS:find-vps targetLay)
+                vpMain  (nth 0 vps)
+                vpUbic  (nth 1 vps)
+                vpTabla (nth 2 vps))
+
+          ;; VERTICES y DISTANCIA deben verse en el viewport principal
+          (if vpMain
+            (AS:vp-thaw-layers vpMain *CAPAS_FULLPP_MAPA*)
+          )
+          ;; ANGULOS: invisible en todo el layout (viewport principal y de ubicacion)
+          (if vpMain (AS:vp-freeze-layers vpMain *CAPAS_FULLPP_OCULTAS*))
+          (if vpUbic (AS:vp-freeze-layers vpUbic *CAPAS_UBIC_OCULTAS*))
+
+          ;; Tabla: esquina superior pegada a la esquina superior del cuadro (viewport)
+          (AS:fit-table-vp vpTabla ti)
+          ;; Grilla de coordenadas sobre el viewport principal
+          (if (and vpMain *GRILLA_ACTIVA*)
+            (progn
+              (command "_.PSPACE")
+              (AS:draw-grid targetLay vpMain nil nil)
+            )
+          )
+          (command "_.ZOOM" "_E")
+          (if (not *AS_BATCH_ACTIVO*) (command "_.REGENALL"))
+        )
+        (if (not *AS_BATCH_ACTIVO*) (command "_.REGENALL"))
+      )
+
+      (princ (strcat "\n[OK] AJUSTAR_FULLPP finalizado (1/" (AS:fmt-scale sc) "):"
+                     "\n  - Textos VERTICES ajustados:  " (itoa cntVert)
+                     " (altura Modelo = " (rtos hVert 2 3) " m -> " (rtos mmVert 2 2) " mm papel)"
+                     "\n  - Textos ANGULOS ajustados:   " (itoa cntAng)
+                     " (altura Modelo = " (rtos hAng 2 3) " m -> " (rtos mmAng 2 2) " mm papel)"
+                     "\n  - Textos DISTANCIA ajustados: " (itoa cntDist)
+                     " (altura Modelo = " (rtos hDist 2 3) " m -> " (rtos mmDist 2 2) " mm papel)"))
+      (if (> cntMov 0)
+        (princ (strcat "\n  - Textos acercados a su vertice/lado: " (itoa cntMov)))
+      )
+      (if (> cntSkip 0)
+        (princ (strcat "\n  - Textos ignorados por estar lejos de la poligonal (otro sector?): " (itoa cntSkip)))
+      )
+      (if (> cntCirc 0)
+        (princ (strcat "\n  - Circulos de vertice ajustados: " (itoa cntCirc)))
+      )
+      (if *TEXTOS_A_NEGRO*
+        (princ (strcat "\n  - Textos pasados a color NEGRO (lineweight " (if *TEXTO_LW* (rtos (/ *TEXTO_LW* 100.0) 2 2) "sin cambio") " mm): " (itoa cntBlack)))
+      )
+      (if (> cntTbl 0)
+        (princ "\n  - [AVISO] La tabla es un objeto TABLA de AutoCAD: su color de celda no se cambia por LISP.")
+      )
+      (cond
+        ((and vpTabla (> tCnt 0))
+          (princ (strcat "\n  - Tabla DATOS_TECNICOS (" (itoa tCnt) " entidades) encajada con su esquina superior en el cuadro!"))
+        )
+        ((null vpTabla)
+          (princ "\n  - [AVISO] No hay vpTabla en este layout. Ejecuta MARCAR_CUADRO_TABLA en la plantilla.")
+        )
+        (T
+          (princ "\n  - [AVISO] No se hallaron entidades en DATOS_TECNICOS cerca del cuadro guia. Si la tabla quedo lejos, usa ENCAJAR_TABLA.")
+        )
+      )
+    )
+  )
+
+  (setvar "OSMODE" oldOsm)
+  (setvar "CMDECHO" oldCmd)
+  (princ)
+)
+
+
+;; Comando interactivo: ajusta el sector del layout activo
+(defun c:AJUSTAR_FULLPP (/ *error* oldErr oldCmd oldOsm info targetLay sc pBox rBox polyLay
+                           inV inA inD mmVert mmAng mmDist)
+  (setq oldErr *error*
+        oldCmd (getvar "CMDECHO")
+        oldOsm (getvar "OSMODE"))
+
+  (defun *error* (msg)
+    (setvar "OSMODE" oldOsm)
+    (setvar "CMDECHO" oldCmd)
+    (setq *error* oldErr)
+    (if (and msg (not (wcmatch (strcase msg) "*CANCEL*,*QUIT*")))
+      (princ (strcat "\nError en AJUSTAR_FULLPP: " msg))
+    )
+    (princ)
+  )
+
+  (setq info (AS:resolve-active-sector)
+        targetLay (nth 0 info)
+        sc        (nth 1 info)
+        pBox      (nth 2 info)
+        rBox      (nth 3 info)
+        polyLay   (nth 4 info))
+
+  (if (or (null sc) (null pBox))
+    (princ "\n[AVISO] No se detecto sector activo. Ejecuta PROBAR_SECTOR o parate en un layout generado.")
+    (progn
+      (princ (strcat "\n[AJUSTAR_FULLPP] Sector: "
+                     (if targetLay targetLay (if *AS_LAST_CODE* *AS_LAST_CODE* "ACTUAL"))
+                     " | Escala: 1/" (AS:fmt-scale sc)))
+      (setq inV (getreal (strcat "\nAltura texto VERTICES en papel mm <" (rtos *FULLPP_VERT_MM* 2 2) ">: ")))
+      (setq mmVert (if (and inV (> inV 0.1)) inV *FULLPP_VERT_MM*))
+      (setq inA (getreal (strcat "\nAltura texto ANGULOS en papel mm <" (rtos *FULLPP_ANG_MM* 2 2) ">: ")))
+      (setq mmAng (if (and inA (> inA 0.1)) inA *FULLPP_ANG_MM*))
+      (setq inD (getreal (strcat "\nAltura texto DISTANCIA en papel mm <" (rtos *FULLPP_DIST_MM* 2 2) ">: ")))
+      (setq mmDist (if (and inD (> inD 0.1)) inD *FULLPP_DIST_MM*))
+      (AS:ajustar-core targetLay sc pBox rBox polyLay mmVert mmAng mmDist nil)
+    )
+  )
+
+  (setvar "OSMODE" oldOsm)
+  (setvar "CMDECHO" oldCmd)
+  (setq *error* oldErr)
+  (princ)
+)
+
+
+;; =====================================================================
+;; COMANDO 4: ENCAJAR_TABLA (Encuadre manual 2 clics de vpTabla)
+;; =====================================================================
+
+(defun c:ENCAJAR_TABLA (/ *error* oldErr oldCmd curTab vps vpTabla vpId ed status locked p1 p2)
+  (setq oldErr *error*
+        oldCmd (getvar "CMDECHO"))
+
+  (defun *error* (msg)
+    (setvar "CMDECHO" oldCmd)
+    (setq *error* oldErr)
+    (if (and msg (not (wcmatch (strcase msg) "*CANCEL*,*QUIT*")))
+      (princ (strcat "\nError en ENCAJAR_TABLA: " msg))
+    )
+    (princ)
+  )
+
+  (setq curTab (getvar "CTAB"))
+  (if (= (strcase curTab) "MODEL")
+    (princ "\n[AVISO] Ejecuta ENCAJAR_TABLA desde una pestana de Layout.")
+    (progn
+      (setvar "CMDECHO" 0)
+      (command "_.PSPACE")
+      (setq vps (AS:find-vps curTab)
+            vpTabla (nth 2 vps))
+      (if (null vpTabla)
+        (princ (strcat "\n[AVISO] No hay viewport en capa " *CAPA_VP_TABLA*
+                       " en este layout. Ejecuta MARCAR_CUADRO_TABLA primero."))
+        (progn
+          (setq vpId (AS:ensure-vp-on vpTabla)
+                ed (entget vpTabla)
+                status (if (assoc 90 ed) (cdr (assoc 90 ed)) 0)
+                locked (/= 0 (logand status 16384)))
+          (if locked (command "_.-VPORTS" "_L" "_OFF" vpTabla ""))
+          (command "_.MSPACE")
+          (if vpId (setvar "CVPORT" vpId))
+          (princ "\nMarca las 2 esquinas de tu tabla DATOS_TECNICOS (su esquina superior se pegara al cuadro):")
+          (setq p1 (getpoint "\nPrimera esquina de la tabla: "))
+          (if p1
+            (progn
+              (setq p2 (getcorner p1 "\nEsquina opuesta de la tabla: "))
+              (if p2 (AS:vp-zoom-anchored vpTabla (car p1) (cadr p1) (car p2) (cadr p2)))
+            )
+          )
+          (command "_.PSPACE")
+          (if *BLOQUEAR_VP_TABLA*
+            (command "_.-VPORTS" "_L" "_ON" vpTabla "")
+          )
+          (princ "\n[OK] Tabla encuadrada en vpTabla con su esquina superior pegada al cuadro.")
+        )
+      )
+    )
+  )
+  (setvar "CMDECHO" oldCmd)
+  (setq *error* oldErr)
+  (princ)
+)
+
+
+;; =====================================================================
+;; COMANDO 5: GENERAR_LAYOUTS (AISLAMIENTO ESTRICTO POR SECTOR + 2DA PASADA)
+;; =====================================================================
+
+(defun c:GENERAR_LAYOUTS (/ *error* oldErr oldCmd oldOsm oldCtab
+                            csvPath rows total iIni iFin i rec code newLay
+                            polyLay hatchLay vertLay rectLay
+                            labelIdx polys res fRep repPath okCnt missCnt
+                            createdList item vps vpMain vpTabla)
+  (setq oldErr *error*
+        oldCmd (getvar "CMDECHO")
+        oldOsm (getvar "OSMODE")
+        oldCtab (getvar "CTAB")
+        fRep nil)
+
+  (defun *error* (msg)
+    (if fRep (close fRep))
+    (setvar "OSMODE" oldOsm)
+    (setvar "CMDECHO" oldCmd)
+    (setq *error* oldErr)
+    (if (and msg (not (wcmatch (strcase msg) "*CANCEL*,*QUIT*")))
+      (princ (strcat "\nError en GENERAR_LAYOUTS: " msg))
+    )
+    (princ)
+  )
+
+  (if (not (AS:layout-exists-p *LAYOUT_BASE*))
+    (princ (strcat "\nERROR: No existe el layout plantilla '" *LAYOUT_BASE* "' en este dibujo."))
+    (progn
+      (setq csvPath (AS:get-csv-path))
+      (if (null csvPath)
+        (princ "\nCancelado: no se selecciono el CSV.")
+        (progn
+          (setq rows (AS:read-csv csvPath)
+                total (length rows))
+          (princ (strcat "\nCSV cargado: " (itoa total) " sectores."))
+          (setq iIni (getint (strcat "\nFila inicial [1-" (itoa total) "] <1>: ")))
+          (if (null iIni) (setq iIni 1))
+          (setq iFin (getint (strcat "\nFila final [" (itoa iIni) "-" (itoa total) "] <" (itoa total) ">: ")))
+          (if (null iFin) (setq iFin total))
+          (setq iIni (max 1 (min iIni total))
+                iFin (max iIni (min iFin total)))
+
+          (setvar "CMDECHO" 0)
+          (setvar "OSMODE" 0)
+          (princ "\nIndexando etiquetas y poligonos del Modelo...")
+          (setq labelIdx (AS:index-labels)
+                polys (AS:index-polys)
+                createdList nil)
+          (princ (strcat "\nIndexados: " (itoa (length labelIdx)) " codigos y "
+                         (itoa (length polys)) " poligonos."))
+
+          (setq repPath (strcat (getvar "DWGPREFIX") "REPORTE_LAYOUTS_"
+                                (itoa iIni) "_" (itoa iFin) ".txt")
+                fRep (open repPath "w")
+                okCnt 0 missCnt 0 i iIni)
+          (if fRep
+            (write-line "FILA | CODIGO | ESCALA | ESTADO" fRep)
+          )
+
+          (while (<= i iFin)
+            (setq rec (nth (1- i) rows)
+                  code (cdr (assoc "CODIGO" rec))
+                  newLay code
+                  polyLay  (strcat "AUTO_SEC_" code "_POLY")
+                  hatchLay (strcat "AUTO_SEC_" code "_HATCH")
+                  vertLay  (strcat "AUTO_SEC_" code "_VERT")
+                  rectLay  (strcat "AUTO_SEC_" code "_CUADRO"))
+            (princ (strcat "\n[" (itoa i) "/" (itoa iFin) "] Procesando " code "..."))
+            (if (null (cdr (assoc code labelIdx)))
+              (progn
+                (setq missCnt (1+ missCnt))
+                (princ " NO ENCONTRADO EN MAPA")
+                (if fRep (write-line (strcat (itoa i) " | " code " | - | NO_ENCONTRADO_EN_DWG") fRep))
+              )
+              (progn
+                (if (not (AS:layout-exists-p newLay))
+                  (command "_.LAYOUT" "_C" *LAYOUT_BASE* newLay)
+                )
+                (setq res (AS:apply-sector-to-layout
+                            newLay rec labelIdx polys
+                            polyLay hatchLay vertLay rectLay T))
+                (if res
+                  (progn
+                    (setq okCnt (1+ okCnt)
+                          createdList (cons (list newLay polyLay hatchLay vertLay rectLay) createdList))
+                    (princ (strcat " 1/" (AS:fmt-scale (nth 0 res)) " (" (nth 1 res) ")"))
+                    (if fRep
+                      (write-line (strcat (itoa i) " | " code " | 1/"
+                                          (AS:fmt-scale (nth 0 res)) " | " (nth 1 res)) fRep)
+                    )
+                  )
+                  (progn
+                    (setq missCnt (1+ missCnt))
+                    (if fRep (write-line (strcat (itoa i) " | " code " | - | ERROR") fRep))
+                  )
+                )
+              )
+            )
+            (setq i (1+ i))
+          )
+
+          ;; Segunda pasada: reafirmar aislamiento VPLAYER en vpMain y vpTabla
+          (princ "\nReafirmando aislamiento estricto de capas por layout (VPLAYER)...")
+          (foreach item createdList
+            (setq newLay   (nth 0 item)
+                  polyLay  (nth 1 item)
+                  hatchLay (nth 2 item)
+                  vertLay  (nth 3 item)
+                  rectLay  (nth 4 item))
+            (setvar "CTAB" newLay)
+            (setq vps (AS:find-vps newLay)
+                  vpMain  (nth 0 vps)
+                  vpTabla (nth 2 vps))
+            (if (nth 1 vps)
+              (AS:vp-freeze-layers (nth 1 vps) *CAPAS_UBIC_OCULTAS*)
+            )
+            (if vpMain
+              (AS:set-vp-only-layers vpMain (AS:build-keep-layers-map polyLay hatchLay vertLay))
+            )
+            (if (and vpTabla *MOSTRAR_CUADRO_GUIA*)
+              (AS:set-vp-only-layers vpTabla (AS:build-keep-layers-table rectLay))
+            )
+          )
+
+          (if fRep (progn (close fRep) (setq fRep nil)))
+          (princ (strcat "\n\nTERMINADO! Layouts creados/actualizados: " (itoa okCnt)
+                         " | Omitidos: " (itoa missCnt)))
+          (princ (strcat "\nReporte guardado en: " repPath))
+        )
+      )
+    )
+  )
+  (setvar "OSMODE" oldOsm)
+  (setvar "CMDECHO" oldCmd)
+  (setq *error* oldErr)
+  (princ)
+)
+
+
+;; =====================================================================
+;; COMANDO 6: EXPORTAR_PDFS (EXPORTA LOS LAYOUTS EXISTENTES SIN RECONSTRUIR)
+;; =====================================================================
+
+(defun c:EXPORTAR_PDFS (/ *error* oldErr oldCmd oldOsm oldBg oldCtab
+                          csvPath outPick outDir rows total iIni iFin i
+                          rec code pdfPath fRep repPath okCnt missCnt errCnt plotOk)
+  (setq oldErr *error*
+        oldCmd (getvar "CMDECHO")
+        oldOsm (getvar "OSMODE")
+        oldBg  (getvar "BACKGROUNDPLOT")
+        oldCtab (getvar "CTAB")
+        fRep nil)
+
+  (defun *error* (msg)
+    (if fRep (close fRep))
+    (setvar "CTAB" oldCtab)
+    (setvar "BACKGROUNDPLOT" oldBg)
+    (setvar "OSMODE" oldOsm)
+    (setvar "CMDECHO" oldCmd)
+    (setq *error* oldErr)
+    (if (and msg (not (wcmatch (strcase msg) "*CANCEL*,*QUIT*")))
+      (princ (strcat "\nError en EXPORTAR_PDFS: " msg))
+    )
+    (princ)
+  )
+
+  (princ "\nEXPORTAR_PDFS v21: se exportan los LAYOUTS YA GENERADOS mediante ActiveX PlotToFile.")
+  (princ "\nNo se reconstruyen sectores, no se usa TEMP_EXPORT_PDF y no se toca la geometria.")
+  (setq csvPath (AS:get-csv-path))
+  (if (null csvPath)
+    (princ "\nCancelado: no se selecciono el CSV.")
+    (progn
+      (setq rows (AS:read-csv csvPath)
+            total (length rows))
+      (if (or (null rows) (= total 0))
+        (princ "\n[ERROR] El CSV no contiene sectores.")
+        (progn
+          (princ (strcat "\nCSV cargado: " (itoa total) " sectores."))
+          (setq iIni (getint (strcat "\nFila inicial [1-" (itoa total) "] <1>: ")))
+          (if (null iIni) (setq iIni 1))
+          (setq iFin (getint (strcat "\nFila final [" (itoa iIni) "-" (itoa total) "] <" (itoa total) ">: ")))
+          (if (null iFin) (setq iFin total))
+          (setq iIni (max 1 (min iIni total))
+                iFin (max iIni (min iFin total)))
+          (setq outPick
+            (getfiled "Elige la CARPETA donde guardar los PDFs (pulsa Guardar)"
+                      (strcat (getvar "DWGPREFIX") "GUARDAR_AQUI.pdf") "pdf" 1))
+          (if (null outPick)
+            (princ "\nCancelado: no se eligio carpeta de salida.")
+            (progn
+              (setq outDir (AS:path-dir outPick)
+                    repPath (strcat outDir "REPORTE_PDFS_" (itoa iIni) "_" (itoa iFin) ".txt")
+                    fRep (open repPath "w")
+                    okCnt 0 missCnt 0 errCnt 0 i iIni)
+              (if fRep
+                (write-line "FILA | CODIGO | ESTADO | ARCHIVO_PDF" fRep))
+              (setvar "CMDECHO" 0)
+              (setvar "OSMODE" 0)
+              (setvar "BACKGROUNDPLOT" 0)
+              (while (<= i iFin)
+                (setq rec (nth (1- i) rows)
+                      code (cdr (assoc "CODIGO" rec)))
+                (princ (strcat "\n[" (itoa i) "/" (itoa iFin) "] " (if code code "(sin codigo)") ": "))
+                (cond
+                  ((or (null code) (= code ""))
+                    (setq missCnt (1+ missCnt))
+                    (princ "CODIGO_VACIO")
+                    (if fRep (write-line (strcat (itoa i) " | - | CODIGO_VACIO | -") fRep))
+                  )
+                  ((not (AS:layout-exists-p code))
+                    (setq missCnt (1+ missCnt))
+                    (princ "LAYOUT_NO_EXISTE (no se reconstruyo para evitar alterar el plano)")
+                    (if fRep
+                      (write-line (strcat (itoa i) " | " code " | LAYOUT_NO_EXISTE | -") fRep))
+                  )
+                  (T
+                    ;; Se imprime exactamente el layout existente con sus escalas,
+                    ;; viewports, tabla en Papel, mascara y orden ya aprobados.
+                    (setq pdfPath (AS:export-path outDir code)
+                          plotOk (AS:plot-layout-pdf code pdfPath))
+                    (if plotOk
+                      (progn
+                        (setq okCnt (1+ okCnt))
+                        (princ "PDF_OK")
+                        (if fRep
+                          (write-line (strcat (itoa i) " | " code " | OK | " pdfPath) fRep))
+                      )
+                      (progn
+                        (setq errCnt (1+ errCnt))
+                        (princ "ERROR_PLOT")
+                        (if fRep
+                          (write-line (strcat (itoa i) " | " code " | ERROR_PLOT | " pdfPath) fRep))
+                      )
+                    )
+                  )
+                )
+                (setq i (1+ i))
+              )
+              (if fRep (progn (close fRep) (setq fRep nil)))
+              (setvar "CTAB" oldCtab)
+              (princ (strcat "\n\nEXPORTACION FINALIZADA | PDFs correctos: " (itoa okCnt)
+                             " | Layouts inexistentes: " (itoa missCnt)
+                             " | Errores de ploteo: " (itoa errCnt)))
+              (princ (strcat "\nCarpeta: " outDir "\nReporte: " repPath))
+            )
+          )
+        )
+      )
+    )
+  )
+  (setvar "CTAB" oldCtab)
+  (setvar "BACKGROUNDPLOT" oldBg)
+  (setvar "OSMODE" oldOsm)
+  (setvar "CMDECHO" oldCmd)
+  (setq *error* oldErr)
+  (princ)
+)
+
+;; =====================================================================
+;; COMANDO 6B: TEXTOS_NEGRO (pone los textos en color negro en Modelo)
+;; =====================================================================
+
+(defun c:TEXTOS_NEGRO (/ *error* oldErr oldCmd opt ss i n cnt layStr lay)
+  (setq oldErr *error*
+        oldCmd (getvar "CMDECHO"))
+
+  (defun *error* (msg)
+    (setvar "CMDECHO" oldCmd)
+    (setq *error* oldErr)
+    (if (and msg (not (wcmatch (strcase msg) "*CANCEL*,*QUIT*")))
+      (princ (strcat "\nError en TEXTOS_NEGRO: " msg))
+    )
+    (princ)
+  )
+
+  (setvar "CMDECHO" 0)
+  (initget "Fullpp Todos")
+  (setq opt (getkword "\nTextos a poner en NEGRO [Fullpp/Todos] <Fullpp>: "))
+  (if (null opt) (setq opt "Fullpp"))
+
+  (if (= opt "Todos")
+    (setq ss (ssget "_X" '((0 . "TEXT,MTEXT,INSERT") (410 . "Model"))))
+    (progn
+      (setq layStr "")
+      (foreach lay *CAPAS_TEXTO_NEGRO*
+        (setq layStr (if (= layStr "") lay (strcat layStr "," lay)))
+      )
+      (setq ss (ssget "_X" (list '(0 . "TEXT,MTEXT,INSERT") (cons 8 layStr) '(410 . "Model"))))
+    )
+  )
+
+  (setq cnt 0)
+  (if ss
+    (progn
+      (setq i 0 n (sslength ss))
+      (while (< i n)
+        (setq cnt (+ cnt (AS:blacken-ent (ssname ss i) nil)))
+        (setq i (1+ i))
+      )
+    )
+  )
+  (command "_.REGENALL")
+  (princ (strcat "\n[OK] TEXTOS_NEGRO (" opt "): " (itoa cnt) " textos pasados a color negro en Modelo."))
+  (setvar "CMDECHO" oldCmd)
+  (setq *error* oldErr)
+  (princ)
+)
+
+
+;; =====================================================================
+;; COMANDO 6C: GRILLA_COORD (grilla de coordenadas en el layout activo)
+;; =====================================================================
+
+(defun c:GRILLA_COORD (/ *error* oldErr oldCmd curTab vps vpMain iv oldInt n)
+  (setq oldErr *error*
+        oldCmd (getvar "CMDECHO")
+        curTab (getvar "CTAB")
+        oldInt *GRILLA_INTERVALO*)
+
+  (defun *error* (msg)
+    (setq *GRILLA_INTERVALO* oldInt)
+    (setvar "CMDECHO" oldCmd)
+    (setq *error* oldErr)
+    (if (and msg (not (wcmatch (strcase msg) "*CANCEL*,*QUIT*")))
+      (princ (strcat "\nError en GRILLA_COORD: " msg))
+    )
+    (princ)
+  )
+
+  (if (= (strcase curTab) "MODEL")
+    (princ "\n[AVISO] Ve a un layout de sector y ejecuta GRILLA_COORD.")
+    (progn
+      (setvar "CMDECHO" 0)
+      (setq iv (getreal "\nIntervalo de grilla en metros <automatico>: "))
+      (if (and iv (> iv 0.0)) (setq *GRILLA_INTERVALO* iv))
+      (command "_.PSPACE")
+      (setq vps (AS:find-vps curTab)
+            vpMain (nth 0 vps))
+      (if vpMain
+        (progn
+          (setq *GRILLA_ACTIVA* T)
+          (setq n (AS:draw-grid curTab vpMain nil nil))
+          (command "_.REGEN")
+          (princ (strcat "\n[OK] Grilla de coordenadas dibujada (" (itoa n) " lineas) en capa " *CAPA_GRILLA* "."))
+        )
+        (princ "\n[AVISO] No se encontro el viewport principal en este layout.")
+      )
+      (setq *GRILLA_INTERVALO* oldInt)
+      (setvar "CMDECHO" oldCmd)
+    )
+  )
+  (setq *error* oldErr)
+  (princ)
+)
+
+
+;; =====================================================================
+;; COMANDO 6D: EXPORTAR_LAYOUTS (un PDF por layout, con el nombre del layout)
+;; Exporta los layouts TAL COMO LOS TIENES (respeta tus ajustes con AJUSTAR_FULLPP)
+;; =====================================================================
+
+(defun c:EXPORTAR_LAYOUTS (/ *error* oldErr oldCmd oldOsm oldBg oldCtab
+                             opt outPick outDir names lay up pdfPath okCnt i n
+                             fRep repPath)
+  (setq oldErr *error*
+        oldCmd (getvar "CMDECHO")
+        oldOsm (getvar "OSMODE")
+        oldBg  (getvar "BACKGROUNDPLOT")
+        oldCtab (getvar "CTAB")
+        fRep nil)
+
+  (defun *error* (msg)
+    (if fRep (close fRep))
+    (setvar "BACKGROUNDPLOT" oldBg)
+    (setvar "OSMODE" oldOsm)
+    (setvar "CMDECHO" oldCmd)
+    (setq *error* oldErr)
+    (if (and msg (not (wcmatch (strcase msg) "*CANCEL*,*QUIT*")))
+      (princ (strcat "\nError en EXPORTAR_LAYOUTS: " msg))
+    )
+    (princ)
+  )
+
+  (initget "Actual Todos")
+  (setq opt (getkword "\nLayouts a exportar [Actual/Todos] <Todos>: "))
+  (if (null opt) (setq opt "Todos"))
+
+  ;; Lista de layouts
+  (setq names nil)
+  (if (= opt "Actual")
+    (if (/= (strcase oldCtab) "MODEL") (setq names (list oldCtab)))
+    (foreach lay (layoutlist)
+      (setq up (strcase lay))
+      (if (and (/= up "MODEL")
+               (/= up (strcase *LAYOUT_BASE*))
+               (/= up "TEMP_EXPORT_PDF"))
+        (setq names (append names (list lay)))
+      )
+    )
+  )
+
+  (if (null names)
+    (princ "\n[AVISO] No hay layouts para exportar.")
+    (progn
+      (setq outPick (getfiled "Elige la CARPETA donde guardar los PDFs (pulsa Guardar)"
+                              (strcat (getvar "DWGPREFIX") "GUARDAR_AQUI.pdf") "pdf" 1))
+      (if (null outPick)
+        (princ "\nCancelado: no se eligio carpeta de salida.")
+        (progn
+          (setq outDir (AS:path-dir outPick)
+                n (length names)
+                okCnt 0 i 0)
+          (princ (strcat "\nSe exportaran " (itoa n) " layout(s) a: " outDir))
+          (setvar "CMDECHO" 0)
+          (setvar "OSMODE" 0)
+          (setvar "BACKGROUNDPLOT" 0)
+          (setq repPath (strcat outDir "REPORTE_LAYOUTS_PDF.txt")
+                fRep (open repPath "w"))
+          (if fRep (write-line "LAYOUT | ARCHIVO_PDF" fRep))
+          (foreach lay names
+            (setq i (1+ i)
+                  pdfPath (AS:export-path outDir lay))
+            (princ (strcat "\n[" (itoa i) "/" (itoa n) "] " lay " -> " pdfPath))
+            (if (AS:plot-layout-pdf lay pdfPath)
+              (progn
+                (setq okCnt (1+ okCnt))
+                (if fRep (write-line (strcat lay " | OK | " pdfPath) fRep))
+              )
+              (if fRep (write-line (strcat lay " | ERROR_PLOT | " pdfPath) fRep))
+            )
+          )
+          (if fRep (progn (close fRep) (setq fRep nil)))
+          (setvar "CTAB" oldCtab)
+          (princ (strcat "\n\nEXPORTACION FINALIZADA! PDFs generados: " (itoa okCnt)
+                         " (un archivo por layout, con el nombre del layout)"))
+          (princ (strcat "\nCarpeta: " outDir))
+        )
+      )
+    )
+  )
+  (setvar "BACKGROUNDPLOT" oldBg)
+  (setvar "OSMODE" oldOsm)
+  (setvar "CMDECHO" oldCmd)
+  (setq *error* oldErr)
+  (princ)
+)
+
+
+;; =====================================================================
+;; COMANDO 8: AUTO_TODO  (todo el flujo para N sectores sin intervenir)
+;;   por sector:  layout -> poligono + cuadro guia -> FULLPP -> ajuste de textos/tabla
+;;                -> negro + lineweight -> grilla -> PDF con el nombre del layout
+;; =====================================================================
+
+;; Encuadra Modelo sobre el poligono verde + el cuadro guia
+(defun AS:zoom-poly-rect (pBox rBox / x1 y1 x2 y2 pad)
+  (setq x1 (min (nth 0 pBox) (nth 0 rBox))
+        y1 (min (nth 1 pBox) (nth 1 rBox))
+        x2 (max (nth 2 pBox) (nth 2 rBox))
+        y2 (max (nth 3 pBox) (nth 3 rBox))
+        pad (max 2.0 (* 0.12 (max (- x2 x1) (- y2 y1)))))
+  (setvar "CTAB" "Model")
+  (command "_.ZOOM" "_W" (list (- x1 pad) (- y1 pad) 0.0) (list (+ x2 pad) (+ y2 pad) 0.0))
+)
+
+;; Primera entidad (nombre) de una capa en Modelo, o nil
+(defun AS:first-ent-on-layer (layName / ss)
+  (setq ss (ssget "_X" (list (cons 8 layName) '(410 . "Model"))))
+  (if ss (ssname ss 0) nil)
+)
+
+;; Conjunto con las entidades creadas DESPUES de lastEnt (solo entidades principales)
+(defun AS:new-ents-since (lastEnt / e out typ)
+  (setq e (if lastEnt (entnext lastEnt) (entnext))
+        out nil)
+  (while e
+    (setq typ (cdr (assoc 0 (entget e))))
+    (if (not (member typ '("ATTRIB" "VERTEX" "SEQEND")))
+      (if out (ssadd e out) (setq out (ssadd e)))
+    )
+    (setq e (entnext e))
+  )
+  out
+)
+
+(defun AS:pdf-name (outDir code)
+  (strcat outDir (AS:safe-filename code) ".pdf")
+)
+
+;; ---------- Validacion de lo que genero FULLPP en un sector ----------
+
+(defun AS:erase-ss (ss / i en)
+  (setq i 0)
+  (while (< i (sslength ss))
+    (setq en (ssname ss i))
+    (if (entget en) (entdel en))
+    (setq i (1+ i))
+  )
+)
+
+;; Deja visibles solo las capas del sector actual (evita elegir un poligono vecino)
+(defun AS:isolate-sector (layList / lst lay)
+  (setvar "CLAYER" "0")
+  (command "_.-LAYER" "_OFF" "AUTO_SEC_*" "")
+  (setq lst "")
+  (foreach lay layList
+    (if (tblsearch "LAYER" lay)
+      (setq lst (if (= lst "") lay (strcat lst "," lay)))
+    )
+  )
+  (if (/= lst "") (command "_.-LAYER" "_ON" lst ""))
+  (setq *AS_ISOLADO* T)
+)
+
+(defun AS:restore-sectors ()
+  (command "_.-LAYER" "_ON" "AUTO_SEC_*" "")
+  (setq *AS_ISOLADO* nil)
+)
+
+;; Revisa que FULLPP se ejecuto con las opciones correctas y sobre el sector correcto.
+;; Devuelve lista de problemas (strings) o nil si todo esta bien
+(defun AS:validate-fullpp (ssNew polyLay rBox
+                           / ptLists verts pts q i n en ed typ lay str c best d b
+                             nCirc nMatch nTxtV nTxtNum nTxtD nDimD nTbl
+                             tx1 ty1 tx2 ty2 rcx rcy rw rh probs)
+  (setq probs nil nCirc 0 nMatch 0 nTxtV 0 nTxtNum 0 nTxtD 0 nDimD 0 nTbl 0 tx1 nil
+        verts nil)
+  (setq ptLists (AS:layer-ptlists polyLay))
+  (foreach pts ptLists (foreach q pts (setq verts (cons q verts))))
+  (setq i 0 n (sslength ssNew))
+  (while (< i n)
+    (setq en (ssname ssNew i)
+          ed (entget en)
+          typ (cdr (assoc 0 ed))
+          lay (strcase (cdr (assoc 8 ed))))
+    (cond
+      ((= lay "VERTICES")
+        (cond
+          ((= typ "CIRCLE")
+            (setq nCirc (1+ nCirc)
+                  c (cdr (assoc 10 ed))
+                  best 1e99)
+            (foreach q verts
+              (setq d (AS:dist2d c q))
+              (if (< d best) (setq best d))
+            )
+            (if (<= best 0.05) (setq nMatch (1+ nMatch)))
+          )
+          ((member typ '("TEXT" "MTEXT"))
+            (setq nTxtV (1+ nTxtV)
+                  str (cdr (assoc 1 ed)))
+            (if (and str (not (wcmatch (strcase str) "*[A-Z]*")))
+              (setq nTxtNum (1+ nTxtNum))
+            )
+          )
+        )
+      )
+      ((= lay "DISTANCIA")
+        (cond
+          ((member typ '("TEXT" "MTEXT")) (setq nTxtD (1+ nTxtD)))
+          ((wcmatch typ "*DIMENSION*")    (setq nDimD (1+ nDimD)))
+        )
+      )
+      ((= lay "DATOS_TECNICOS")
+        (setq nTbl (1+ nTbl)
+              b (AS:ent-bbox en))
+        (if b
+          (if (null tx1)
+            (setq tx1 (nth 0 b) ty1 (nth 1 b) tx2 (nth 2 b) ty2 (nth 3 b))
+            (progn
+              (if (< (nth 0 b) tx1) (setq tx1 (nth 0 b)))
+              (if (< (nth 1 b) ty1) (setq ty1 (nth 1 b)))
+              (if (> (nth 2 b) tx2) (setq tx2 (nth 2 b)))
+              (if (> (nth 3 b) ty2) (setq ty2 (nth 3 b)))
+            )
+          )
+        )
+      )
+    )
+    (setq i (1+ i))
+  )
+  (if (= nCirc 0)
+    (setq probs (cons "No hay circulos en los vertices (marca 'Dibujar circulos en los vertices')." probs))
+    (if (< (/ (float nMatch) nCirc) 0.8)
+      (setq probs (cons "El poligono seleccionado NO coincide con el poligono verde de este sector." probs))
+    )
+  )
+  (if (and (> nTxtV 0) (< nTxtNum (* 0.6 nTxtV)))
+    (setq probs (cons "Los vertices salieron en LETRAS (elige 'Numeros')." probs))
+  )
+  (if (> nDimD 0)
+    (setq probs (cons "Las distancias salieron como DIMENSION (elige 'Texto')." probs))
+    (if (= nTxtD 0)
+      (setq probs (cons "No se generaron textos de distancia." probs))
+    )
+  )
+  (if (= nTbl 0)
+    (setq probs (cons "No se genero el cuadro de datos tecnicos (CDT)." probs))
+    (if (and rBox tx1)
+      (progn
+        (setq rw (- (nth 2 rBox) (nth 0 rBox))
+              rh (- (nth 3 rBox) (nth 1 rBox))
+              rcx (* 0.5 (+ (nth 0 rBox) (nth 2 rBox)))
+              rcy (* 0.5 (+ (nth 1 rBox) (nth 3 rBox))))
+        (if (> (AS:dist2d (list (* 0.5 (+ tx1 tx2)) (* 0.5 (+ ty1 ty2))) (list rcx rcy))
+               (max rw rh))
+          (setq probs (cons "El CDT quedo lejos del cuadro cian (Pick < en otro rectangulo)." probs))
+        )
+      )
+    )
+  )
+  (reverse probs)
+)
+
+;; Ejecuta FULLPP para un sector.
+;;  - *FULLPP_ARGS* = nil  -> modo MANUAL: FULLPP te pide lo que necesite y tu respondes
+;;  - *FULLPP_ARGS* = lista -> modo AUTOMATICO: se le envian esos datos como respuestas
+(defun AS:run-fullpp (polyEnt rectEnt pBox rBox / args a ss k)
+  ;; Preseleccionar poligono + cuadro (por si FULLPP usa la seleccion previa)
+  (if (and *FULLPP_PRESELECT* polyEnt rectEnt (boundp 'sssetfirst))
+    (progn
+      (setq ss (ssadd polyEnt))
+      (ssadd rectEnt ss)
+      (sssetfirst nil ss)
+    )
+  )
+  (setvar "CMDECHO" 1)
+  (if *FULLPP_ARGS*
+    (progn
+      (setq args nil)
+      (foreach a *FULLPP_ARGS*
+        (setq args
+          (append args
+            (list
+              (cond
+                ((eq a 'POLY)     polyEnt)
+                ((eq a 'RECT)     rectEnt)
+                ((eq a 'RECT_TL)  (list (nth 0 rBox) (nth 3 rBox) 0.0))
+                ((eq a 'RECT_BL)  (list (nth 0 rBox) (nth 1 rBox) 0.0))
+                ((eq a 'RECT_CEN) (list (* 0.5 (+ (nth 0 rBox) (nth 2 rBox)))
+                                        (* 0.5 (+ (nth 1 rBox) (nth 3 rBox))) 0.0))
+                ((eq a 'POLY_CEN) (list (* 0.5 (+ (nth 0 pBox) (nth 2 pBox)))
+                                        (* 0.5 (+ (nth 1 pBox) (nth 3 pBox))) 0.0))
+                ((eq a 'ENTER)    "")
+                (T a)
+              )
+            )
+          )
+        )
+      )
+      (apply 'command (cons *FULLPP_CMD* args))
+    )
+    (command *FULLPP_CMD*)
+  )
+  ;; Si FULLPP sigue esperando datos, ceder el control al usuario hasta que termine
+  (setq k 0)
+  (while (and (> (getvar "CMDACTIVE") 0) (< k 500))
+    (command pause)
+    (setq k (1+ k))
+  )
+  (setq *AS_FULLPP_LASTMSG* (getvar "LASTPROMPT"))
+  (if (boundp 'sssetfirst) (sssetfirst nil))
+  (setvar "CMDECHO" 0)
+)
+
+;; Borra todas las entidades de una capa en cualquier espacio (Modelo/Papel).
+(defun AS:erase-layer-any-space (layName / ss i n en cnt ed layEd flags)
+  (setq cnt 0)
+  (if (and layName (/= layName ""))
+    (progn
+      ;; Desbloquear temporalmente la capa generada, si estuviera bloqueada.
+      (if (setq layEd (tblsearch "LAYER" layName))
+        (progn
+          (setq flags (if (assoc 70 layEd) (cdr (assoc 70 layEd)) 0))
+          (if (/= 0 (logand flags 4))
+            (progn
+              (setq layEd (subst (cons 70 (- flags 4)) (assoc 70 layEd) layEd))
+              (entmod layEd)
+            )
+          )
+        )
+      )
+      (if (setq ss (ssget "_X" (list (cons 8 layName))))
+        (progn
+          (setq i 0 n (sslength ss))
+          (while (< i n)
+            (setq en (ssname ss i))
+            (if (and en (entdel en)) (setq cnt (1+ cnt)))
+            (setq i (1+ i))
+          )
+        )
+      )
+    )
+  )
+  cnt
+)
+
+;; Elimina definicion de capa solo si ya no contiene entidades y no es una capa base.
+(defun AS:delete-empty-generated-layer (layName / acad doc lays obj res oldLay)
+  (setq oldLay (getvar "CLAYER"))
+  (if (and layName
+           (/= layName "")
+           (/= (strcase layName) "0")
+           (/= (strcase layName) "DEFPOINTS")
+           (tblsearch "LAYER" layName)
+           (null (ssget "_X" (list (cons 8 layName)))))
+    (progn
+      (if (= (strcase oldLay) (strcase layName)) (setvar "CLAYER" "0"))
+      (vl-load-com)
+      (setq acad (vlax-get-acad-object)
+            doc (vla-get-ActiveDocument acad)
+            lays (vla-get-Layers doc)
+            obj (vl-catch-all-apply 'vla-Item (list lays layName)))
+      (if (vl-catch-all-error-p obj)
+        (setq res nil)
+        (progn
+          (setq res (vl-catch-all-apply 'vla-Delete (list obj)))
+          (if (vl-catch-all-error-p res) (setq res nil) (setq res T))
+        )
+      )
+      (if (and oldLay (tblsearch "LAYER" oldLay)) (setvar "CLAYER" oldLay))
+      (if res 1 0)
+    )
+    0
+  )
+)
+
+;; Limpia entidades y capas auxiliares del fondo/escala de cada layout de un sector.
+(defun AS:erase-generated-scale-overlays (code / pattern ss i n en lay rec first layerNames nLay nEnt)
+  (setq pattern (strcat "AUTO_SEC_" (strcase code) "*_ESC_UBIC,AUTO_SEC_"
+                        (strcase code) "*_ESC_MASK")
+        nEnt 0 nLay 0 layerNames nil)
+  (if (setq ss (ssget "_X" (list (cons 8 pattern))))
+    (progn
+      (setq i 0 n (sslength ss))
+      (while (< i n)
+        (setq en (ssname ss i))
+        (if (and en (entdel en)) (setq nEnt (1+ nEnt)))
+        (setq i (1+ i)))))
+  (setq first T)
+  (while (setq rec (tblnext "LAYER" first))
+    (setq first nil
+          lay (cdr (assoc 2 rec)))
+    (if (and lay
+             (or (wcmatch (strcase lay) (strcat "AUTO_SEC_" (strcase code) "*_ESC_UBIC"))
+                 (wcmatch (strcase lay) (strcat "AUTO_SEC_" (strcase code) "*_ESC_MASK"))))
+      (setq layerNames (cons lay layerNames))))
+  (foreach lay layerNames
+    (setq nLay (+ nLay (AS:delete-empty-generated-layer lay))))
+  (list nEnt nLay)
+)
+
+;; Limpieza de geometria creada por AUTO_TODO para UN sector.
+;; No toca capas ni entidades fuente (AFECTACIONES2, DV_GIS, L53, etiquetas, etc.).
+(defun AS:cleanup-generated-sector-code (code / names lay nEnt nLay nRemain ss escClean)
+  (setq names
+    (list
+      (strcat "AUTO_SEC_" code "_POLY")
+      (strcat "AUTO_SEC_" code "_HATCH")
+      (strcat "AUTO_SEC_" code "_VERT")
+      (strcat "AUTO_SEC_" code "_CUADRO")
+      (strcat "AUTO_SEC_" code "_ANOT_VERT")
+      (strcat "AUTO_SEC_" code "_ANOT_DIST")
+      (strcat "AUTO_SEC_" code "_ANOT_TABLA")
+      (strcat "AUTO_SEC_" code "_GRILLA")
+      (strcat "AUTO_SEC_" code "_VIV_BORDE")
+      (strcat "AUTO_SEC_" code "_VIV_HATCH")
+      (strcat "AUTO_SEC_" code "_COLIND")
+      (strcat "AUTO_SEC_" code "_AFECT2_3D")
+      (strcat "AUTO_SEC_" code "_AFECT2_FALLBACK")
+      (strcat "AUTO_SEC_" code "_CONTORNO_NEGRO")
+    )
+    nEnt 0 nLay 0)
+  ;; Primero quitar objetos; después borrar solo definiciones vacías de esas capas.
+  (foreach lay names
+    (setq nEnt (+ nEnt (AS:erase-layer-any-space lay)))
+  )
+  (setq escClean (AS:erase-generated-scale-overlays code)
+        nEnt (+ nEnt (car escClean)))
+  (command "_.REGENALL")
+  (foreach lay names
+    (setq nLay (+ nLay (AS:delete-empty-generated-layer lay)))
+  )
+  (setq nLay (+ nLay (cadr escClean)))
+  (setq nRemain 0)
+  (foreach lay names
+    (if (setq ss (ssget "_X" (list (cons 8 lay))))
+      (setq nRemain (+ nRemain (sslength ss)))
+    )
+  )
+  (list nEnt nLay nRemain)
+)
+
+;; =====================================================================
+;; v39: EXPORTACION DWG EDITABLE POR SECTOR
+;; El DWG se construye sobre una copia temporal del dibujo guardado. El maestro
+;; permanece abierto y no se recortan ni eliminan entidades en el documento fuente.
+;; =====================================================================
+
+(defun AS:dwg-doc-valid-p-CORE(doc sheetLayouts / marker versionCount lays item res ok names expected lo nm)
+  ;; Valida que sea un editable exportado por esta rutina, no solo un DWG grande.
+  ;; USERI1/USERI2 se guardan dentro del dibujo; se escriben en la copia temporal.
+  (setq ok nil names nil expected (mapcar 'strcase sheetLayouts))
+  (if (and doc sheetLayouts)
+    (progn
+      (setq marker (vl-catch-all-apply 'vla-GetVariable (list doc "USERI1"))
+            versionCount (vl-catch-all-apply 'vla-GetVariable (list doc "USERI2")))
+      (if (not (vl-catch-all-error-p marker))
+        (if (= (type marker) 'VARIANT) (setq marker (vlax-variant-value marker))))
+      (if (not (vl-catch-all-error-p versionCount))
+        (if (= (type versionCount) 'VARIANT) (setq versionCount (vlax-variant-value versionCount))))
+      (setq lays (vl-catch-all-apply 'vla-get-Layouts (list doc)))
+      (if (and (not (vl-catch-all-error-p lays))
+               (numberp marker) (= (fix marker) 3906)
+               (numberp versionCount) (= (fix versionCount) (length sheetLayouts)))
+        (progn
+          (vlax-for lo lays
+            (setq nm (strcase (vla-get-Name lo)))
+            (if (/= nm "MODEL") (setq names (cons nm names)))
+          )
+          (setq ok (= (length names) (length expected)))
+          (foreach item expected
+            (if (not (member item names)) (setq ok nil))
+          )
+        )
+      )
+    )
+  )
+  ok
+)
+
+(defun AS:dwg-valid-file-p-CORE(path sheetLayouts / sz acad docs srcDoc checkDoc openRes closeRes validRes ok)
+  ;; Para conservar un DWG existente, comprueba su marca y sus layouts abriendolo
+  ;; temporalmente en solo lectura. Los archivos anteriores a v39 no pasan.
+  (setq ok nil checkDoc nil)
+  (if (and path (findfile path)
+           (setq sz (vl-file-size path))
+           (numberp sz) (> sz 1000))
+    (progn
+      (vl-load-com)
+      (setq acad (vlax-get-acad-object)
+            srcDoc (vla-get-ActiveDocument acad)
+            docs (vla-get-Documents acad)
+            openRes (vl-catch-all-apply 'vla-Open (list docs path :vlax-true)))
+      (if (not (vl-catch-all-error-p openRes))
+        (progn
+          (setq checkDoc openRes
+                validRes (vl-catch-all-apply 'AS:dwg-doc-valid-p (list checkDoc sheetLayouts)))
+          (setq ok (and (not (vl-catch-all-error-p validRes)) validRes))
+          (setq closeRes (vl-catch-all-apply 'vla-Close (list checkDoc :vlax-false)))
+          (if (not (vl-catch-all-error-p closeRes)) (setq checkDoc nil))
+        )
+      )
+      (if checkDoc
+        (vl-catch-all-apply 'vla-Close (list checkDoc :vlax-false)))
+      (if srcDoc (vl-catch-all-apply 'vla-Activate (list srcDoc)))
+    )
+  )
+  ok
+)
+
+(defun AS:pdf-valid-file-p (path / sz)
+  (and path (findfile path)
+       (setq sz (vl-file-size path))
+       (numberp sz) (> sz 500))
+)
+
+(defun AS:viewport-frozen-layer-handles (vpEd / out pair ptr rec h)
+  ;; VIEWPORT DXF 331 contiene los handles de las capas congeladas en ese viewport.
+  (setq out nil)
+  (foreach pair vpEd
+    (if (= (car pair) 331)
+      (progn
+        (setq ptr (cdr pair) rec nil h nil)
+        (cond
+          ((= (type ptr) 'ENAME)
+            (setq rec (entget ptr)
+                  h (if rec (cdr (assoc 5 rec)) nil)))
+          ((= (type ptr) 'STR)
+            (setq h ptr
+                  ptr (handent ptr)
+                  rec (if ptr (entget ptr) nil))
+            (if (and rec (assoc 5 rec)) (setq h (cdr (assoc 5 rec))))
+          )
+        )
+        (if (and h (/= h ""))
+          (setq out (cons (strcase h) out))
+        )
+      )
+    )
+  )
+  out
+)
+
+(defun AS:layer-global-visible-p (layName / rec flags aci)
+  (setq rec (if layName (tblsearch "LAYER" layName) nil))
+  (if (null rec)
+    T
+    (progn
+      (setq flags (if (assoc 70 rec) (cdr (assoc 70 rec)) 0)
+            aci (if (assoc 62 rec) (cdr (assoc 62 rec)) 7))
+      (and (= 0 (logand flags 1)) (> aci 0))
+    )
+  )
+)
+
+(defun AS:layer-visible-in-sector-vp-p (layName frozenHandles / obj rec h)
+  (if (not (AS:layer-global-visible-p layName))
+    nil
+    (progn
+      (setq obj (tblobjname "LAYER" layName)
+            rec (if obj (entget obj) nil)
+            h (if rec (cdr (assoc 5 rec)) nil))
+      (or (null h) (not (member (strcase h) frozenHandles)))
+    )
+  )
+)
+
+(defun AS:viewport-model-box-dwg (vpEnt / ed vpW vpH viewH c12 target twist halfW halfH
+                                      dirRaw dir radius topView)
+  (if (and vpEnt (setq ed (entget vpEnt)))
+    (progn
+      (setq vpW (if (and (assoc 40 ed) (numberp (cdr (assoc 40 ed)))) (cdr (assoc 40 ed)) 0.0)
+            vpH (if (and (assoc 41 ed) (numberp (cdr (assoc 41 ed)))) (cdr (assoc 41 ed)) 0.0)
+            viewH (if (and (assoc 45 ed) (numberp (cdr (assoc 45 ed)))) (cdr (assoc 45 ed)) 0.0)
+            c12 (if (and (assoc 12 ed) (listp (cdr (assoc 12 ed)))
+                         (numberp (car (cdr (assoc 12 ed))))
+                         (numberp (cadr (cdr (assoc 12 ed)))))
+                  (cdr (assoc 12 ed)) '(0.0 0.0))
+            target (if (and (assoc 17 ed) (listp (cdr (assoc 17 ed)))
+                            (numberp (car (cdr (assoc 17 ed))))
+                            (numberp (cadr (cdr (assoc 17 ed)))))
+                     (cdr (assoc 17 ed)) '(0.0 0.0 0.0))
+            twist (if (and (assoc 51 ed) (numberp (cdr (assoc 51 ed)))) (cdr (assoc 51 ed)) 0.0)
+            ;; DXF 16 YA ES EL VECTOR 3D COMPLETO (por ejemplo 0,0,1).
+            ;; No existen componentes separados en los grupos 26 y 36.
+            dirRaw (if (assoc 16 ed) (cdr (assoc 16 ed)) nil)
+            dir (if (and (listp dirRaw) (>= (length dirRaw) 3)
+                         (numberp (car dirRaw)) (numberp (cadr dirRaw))
+                         (numberp (caddr dirRaw)))
+                  dirRaw '(0.0 0.0 1.0))
+            topView (and (< (abs (car dir)) 1e-6)
+                         (< (abs (cadr dir)) 1e-6)
+                         (> (abs (caddr dir)) 0.999)))
+      (if (and (> vpW 0.0) (> vpH 0.0) (> viewH 0.0))
+        (progn
+          (setq halfH (* 0.5 viewH)
+                halfW (* halfH (/ vpW vpH)))
+          (if (and topView (< (abs twist) 1e-8))
+            ;; Vista cartografica ortogonal sin giro: limites exactos en WCS XY.
+            (list (+ (car target) (- (car c12) halfW))
+                  (+ (cadr target) (- (cadr c12) halfH))
+                  (+ (car target) (+ (car c12) halfW))
+                  (+ (cadr target) (+ (cadr c12) halfH)))
+            (progn
+              ;; Para cualquier otra vista ortografica, una caja cuadrada amplia
+              ;; contiene la proyeccion XY del rectangulo, sin depender del sentido
+              ;; del giro, la orientacion de la vista o el eje vertical del modelo.
+              (setq radius (+ (sqrt (+ (* (car c12) (car c12))
+                                       (* (cadr c12) (cadr c12))))
+                              halfW halfH))
+              (list (- (car target) radius) (- (cadr target) radius)
+                    (+ (car target) radius) (+ (cadr target) radius))
+            )
+          )
+        )
+        (AS:vp-model-bounds vpEnt)
+      )
+    )
+    nil
+  )
+)
+
+(defun AS:bbox-overlaps-inclusive-dwg (a b)
+  ;; Interseccion inclusiva: conserva tambien puntos/lineas degeneradas y
+  ;; entidades que tocan exactamente el borde visible del viewport.
+  (and a b
+       (<= (nth 0 a) (nth 2 b)) (>= (nth 2 a) (nth 0 b))
+       (<= (nth 1 a) (nth 3 b)) (>= (nth 3 a) (nth 1 b)))
+)
+
+(defun AS:sector-viewport-regions (sheetLayouts / regions lay ss i en ed vpId status flags
+                                               frozen box)
+  (setq regions nil)
+  (foreach lay sheetLayouts
+    (setq ss (ssget "_X" (list '(0 . "VIEWPORT") (cons 410 lay))))
+    (if ss
+      (progn
+        (setq i 0)
+        (while (< i (sslength ss))
+          (setq en (ssname ss i)
+                ed (entget en)
+                vpId (if (assoc 69 ed) (cdr (assoc 69 ed)) 0)
+                status (if (assoc 68 ed) (cdr (assoc 68 ed)) 1)
+                flags (if (assoc 90 ed) (cdr (assoc 90 ed)) 0))
+          ;; Status -1 sigue siendo un viewport encendido (puede estar fuera de pantalla
+          ;; o superar MAXACTVP); se conserva por seguridad para no perder su contexto.
+          ;; La capa del borde del viewport no se filtra: apagarla puede ocultar solo
+          ;; el marco sin apagar el contenido del viewport.
+          (if (and (> vpId 1) (/= status 0)
+                   (= 0 (logand flags 131073))) ; descarta viewport apagado o en perspectiva
+            (progn
+              (setq box (AS:viewport-model-box-dwg en)
+                    frozen (AS:viewport-frozen-layer-handles ed))
+              (if box
+                (setq regions (cons (list box frozen lay vpId) regions))
+              )
+            )
+          )
+          (setq i (1+ i))
+        )
+      )
+    )
+  )
+  (reverse regions)
+)
+
+(defun AS:com-safe-array-list (value / v)
+  (setq v value)
+  (if (= (type v) 'VARIANT)
+    (setq v (vlax-variant-value v))
+  )
+  (if (= (type v) 'SAFEARRAY)
+    (vl-catch-all-apply 'vlax-safearray->list (list v))
+    (if (listp v) v nil)
+  )
+)
+
+(defun AS:com-entity-bbox-dwg (en / obj mn mx res mnL mxL)
+  ;; GetBoundingBox admite lineas, textos, bloques, polilineas, xrefs, etc.
+  (setq obj (vl-catch-all-apply 'vlax-ename->vla-object (list en))
+        mn nil mx nil)
+  (if (vl-catch-all-error-p obj)
+    nil
+    (setq res (vl-catch-all-apply 'vla-GetBoundingBox (list obj 'mn 'mx)))
+  )
+  (if (or (vl-catch-all-error-p obj) (vl-catch-all-error-p res))
+    nil
+    (progn
+      (setq mnL (AS:com-safe-array-list mn)
+            mxL (AS:com-safe-array-list mx))
+      (if (and mnL mxL (>= (length mnL) 2) (>= (length mxL) 2))
+        (list (car mnL) (cadr mnL) (car mxL) (cadr mxL))
+        nil
+      )
+    )
+  )
+)
+
+(defun AS:model-entity-visible-in-regions-p (layName box regions / visible region)
+  (setq visible nil)
+  (foreach region regions
+    (if (and (not visible)
+             (AS:layer-visible-in-sector-vp-p layName (nth 1 region))
+             (or (null box) (AS:bbox-overlaps-inclusive-dwg box (car region))))
+      (setq visible T)
+    )
+  )
+  visible
+)
+
+(defun AS:sector-visible-model-handles-CORE(sheetLayouts / regions ss i n en ed layName flags box h out)
+  ;; Conserva una entidad completa si su bbox intersecta al menos una vista
+  ;; activa del sector y su capa no esta apagada/congelada en esa vista.
+  (setq regions (AS:sector-viewport-regions sheetLayouts)
+        *AS_DWG_LAST_VP_COUNT* (length regions)
+        *AS_DWG_LAST_MODEL_COUNT* 0
+        out nil
+        ss (ssget "_X" '((410 . "Model"))))
+  (if ss
+    (progn
+      (setq i 0 n (sslength ss))
+      (while (< i n)
+        (setq en (ssname ss i)
+              ed (entget en)
+              layName (if (assoc 8 ed) (cdr (assoc 8 ed)) "0")
+              flags (if (assoc 60 ed) (cdr (assoc 60 ed)) 0)
+              box nil)
+        (if (= flags 0)
+          (if (AS:layer-global-visible-p layName)
+            (progn
+              (setq box (AS:com-entity-bbox-dwg en))
+              ;; Si un objeto no expone bbox mediante COM, se conserva de forma
+              ;; conservadora siempre que este en una capa visible en algun viewport.
+              (if (AS:model-entity-visible-in-regions-p layName box regions)
+                (progn
+                  (if (assoc 5 ed) (setq out (cons (strcase (cdr (assoc 5 ed))) out)))
+                  (setq *AS_DWG_LAST_MODEL_COUNT* (1+ *AS_DWG_LAST_MODEL_COUNT*))
+                )
+              )
+            )
+          )
+        )
+        (setq i (1+ i))
+      )
+    )
+  )
+  (reverse out)
+)
+
+(defun AS:prune-sector-dwg-copy-CORE(doc keepHandles sheetLayouts / ms objs obj h res
+                                    removed kept failures lays lo allLayouts delLayouts
+                                    layName firstLayout activeObj layoutRemoved tStage)
+  ;; Se opera exclusivamente sobre el documento temporal abierto desde la copia.
+  (setq ms (vla-get-ModelSpace doc)
+        objs nil removed 0 kept 0 failures 0
+        layoutRemoved 0)
+  (if (and sheetLayouts (car sheetLayouts))
+    (progn
+      (setq lays (vla-get-Layouts doc)
+            activeObj (vl-catch-all-apply 'vla-Item (list lays (car sheetLayouts))))
+      (if (vl-catch-all-error-p activeObj)
+        (setq failures (1+ failures))
+        (progn
+          (setq res (vl-catch-all-apply 'vla-put-ActiveLayout (list doc activeObj)))
+          (if (vl-catch-all-error-p res) (setq failures (1+ failures)))
+        )
+      )
+    )
+    (setq failures (1+ failures))
+  )
+  ;; Borrar del Modelo solo lo que no se ve en ninguno de los viewports del sector.
+  (setq tStage (AS:diag-ms-now))
+  (vlax-for obj ms (setq objs (cons obj objs)))
+  (AS:diag-log *AS_DWG_DIAG_CODE* "RECORTE_LISTAR_ENTIDADES_MODELO" (AS:diag-ms-delta tStage (AS:diag-ms-now))
+               (strcat "ENTIDADES=" (itoa (length objs))))
+  (setq tStage (AS:diag-ms-now))
+  (foreach obj objs
+    (setq h (strcase (vla-get-Handle obj)))
+    (if (member h keepHandles)
+      (setq kept (1+ kept))
+      (progn
+        (setq res (vl-catch-all-apply 'vla-Delete (list obj)))
+        (if (vl-catch-all-error-p res)
+          (setq failures (1+ failures))
+          (setq removed (1+ removed))
+        )
+      )
+    )
+  )
+  (AS:diag-log *AS_DWG_DIAG_CODE* "RECORTE_BORRAR_ENTIDADES_NO_VISIBLES" (AS:diag-ms-delta tStage (AS:diag-ms-now))
+               (strcat "CONSERVADAS=" (itoa kept) ";ELIMINADAS=" (itoa removed) ";FALLOS=" (itoa failures)))
+  ;; Conservar Model y unicamente los layouts que pertenecen al sector.
+  (setq tStage (AS:diag-ms-now) allLayouts nil delLayouts nil)
+  (vlax-for lo lays
+    (setq layName (vla-get-Name lo))
+    (if (and (/= (strcase layName) "MODEL")
+             (not (member (strcase layName) (mapcar 'strcase sheetLayouts))))
+      (setq delLayouts (cons lo delLayouts))
+    )
+  )
+  (foreach lo delLayouts
+    (setq res (vl-catch-all-apply 'vla-Delete (list lo)))
+    (if (vl-catch-all-error-p res)
+      (setq failures (1+ failures))
+      (setq layoutRemoved (1+ layoutRemoved))
+    )
+  )
+  (AS:diag-log *AS_DWG_DIAG_CODE* "RECORTE_ELIMINAR_LAYOUTS_AJENOS" (AS:diag-ms-delta tStage (AS:diag-ms-now))
+               (strcat "LAYOUTS_ELIMINADOS=" (itoa layoutRemoved) ";FALLOS=" (itoa failures)))
+  ;; Verificacion: ningun objeto no retenido puede permanecer en ModelSpace.
+  (setq tStage (AS:diag-ms-now) objs nil)
+  (vlax-for obj ms (setq objs (cons obj objs)))
+  (foreach obj objs
+    (if (not (member (strcase (vla-get-Handle obj)) keepHandles))
+      (setq failures (1+ failures))
+    )
+  )
+  (AS:diag-log *AS_DWG_DIAG_CODE* "RECORTE_VERIFICAR_MODELO_FINAL" (AS:diag-ms-delta tStage (AS:diag-ms-now))
+               (strcat "FALLOS=" (itoa failures)))
+  (list (= failures 0) kept removed layoutRemoved failures)
+)
+
+(defun AS:export-sector-dwg-CORE(code sheetLayouts outDwgPath / acad docs srcDoc sourcePath outDir
+                                  keepHandles stagePath copyRes tempDoc openRes activeRes pruneRes
+                                  saveRes closeRes size ok calcRes markerRes markerCountRes validRes)
+  ;; Copia el DWG guardado, lo abre temporalmente, recorta su Modelo y guarda la
+  ;; copia final. El documento maestro permanece abierto y vuelve a estar activo.
+  (vl-load-com)
+  (setq ok nil tempDoc nil stagePath nil
+        acad (vlax-get-acad-object)
+        srcDoc (vla-get-ActiveDocument acad)
+        docs (vla-get-Documents acad)
+        sourcePath (strcat (getvar "DWGPREFIX") (getvar "DWGNAME"))
+        outDir (AS:path-dir outDwgPath))
+  (cond
+    ((/= (getvar "DWGTITLED") 1)
+      (princ "\n[DWG ERROR] El dibujo maestro no tiene una ruta guardada; no se puede crear una copia fiel.")
+    )
+    ((or (null (findfile sourcePath)) (= (strcase sourcePath) (strcase outDwgPath)))
+      (princ "\n[DWG ERROR] No se pudo localizar el DWG maestro o la ruta de salida coincide con el original.")
+    )
+    ((null sheetLayouts)
+      (princ "\n[DWG ERROR] No hay layouts del sector para conservar.")
+    )
+    (T
+      (setq calcRes (vl-catch-all-apply 'AS:sector-visible-model-handles (list sheetLayouts)))
+      (if (vl-catch-all-error-p calcRes)
+        (princ (strcat "\n[DWG ERROR] No se pudieron calcular las areas visibles de los viewports: "
+                       (vl-catch-all-error-message calcRes)))
+        (progn
+          (setq keepHandles calcRes)
+          (if (= *AS_DWG_LAST_VP_COUNT* 0)
+            (princ "\n[DWG ERROR] No se detectaron viewports activos en los layouts del sector; se cancela para no recortar incorrectamente.")
+            (progn
+              (princ (strcat "\n[DWG] Viewports visibles: " (itoa *AS_DWG_LAST_VP_COUNT*)
+                             " | entidades Modelo a conservar: " (itoa *AS_DWG_LAST_MODEL_COUNT*) "."))
+          ;; Guardar las modificaciones del maestro antes de copiar sus bytes.
+          (setq saveRes (AS:diag-call code "GUARDAR_MAESTRO_ANTES_DE_COPIAR" 'vla-Save (list srcDoc)))
+          (if (vl-catch-all-error-p saveRes)
+            (princ (strcat "\n[DWG ERROR] No se pudo guardar el dibujo maestro: "
+                           (vl-catch-all-error-message saveRes)))
+            (progn
+              (setq stagePath (vl-filename-mktemp
+                                (strcat "AS_DWG_" (AS:safe-filename code) "_")
+                                outDir ".dwg"))
+              (if (and stagePath (findfile stagePath))
+                (vl-catch-all-apply 'vl-file-delete (list stagePath)))
+              (setq copyRes (if stagePath
+                              (AS:diag-call code "COPIAR_DWG_MAESTRO_A_TEMPORAL" 'vl-file-copy (list sourcePath stagePath))
+                              nil))
+              (if (or (vl-catch-all-error-p copyRes) (not (findfile stagePath)))
+                (princ "\n[DWG ERROR] No se pudo crear la copia temporal del dibujo maestro.")
+                (progn
+                  (setq openRes (AS:diag-call code "ABRIR_DWG_TEMPORAL_COM" 'vla-Open (list docs stagePath :vlax-false)))
+                  (if (vl-catch-all-error-p openRes)
+                    (princ (strcat "\n[DWG ERROR] No se pudo abrir la copia temporal: "
+                                   (vl-catch-all-error-message openRes)))
+                    (progn
+                      (setq tempDoc openRes)
+                      ;; Devuelve inmediatamente el foco al maestro: el temporal se
+                      ;; manipula por COM sin convertirlo en el dibujo de trabajo.
+                      (setq activeRes (vl-catch-all-apply 'vla-Activate (list srcDoc)))
+                      (setq pruneRes (vl-catch-all-apply 'AS:prune-sector-dwg-copy
+                                       (list tempDoc keepHandles sheetLayouts)))
+                      (if (or (vl-catch-all-error-p pruneRes)
+                              (not (car pruneRes)))
+                        (princ (if (vl-catch-all-error-p pruneRes)
+                          (strcat "\n[DWG ERROR] Fallo al recortar la copia temporal: "
+                                  (vl-catch-all-error-message pruneRes))
+                          (strcat "\n[DWG ERROR] La copia temporal no supero la verificacion de recorte. Fallos: "
+                                  (itoa (nth 4 pruneRes)) ". No se guardo el archivo final.")))
+                        (progn
+                          ;; USERI1/USERI2 son variables guardadas dentro del DWG.
+                          ;; La marca permite distinguir un editable sectorial v39 de
+                          ;; un DWG antiguo que solo casualmente tiene el mismo nombre.
+                          (setq markerRes (vl-catch-all-apply 'vla-SetVariable
+                                          (list tempDoc "USERI1" 3906))
+                                markerCountRes (vl-catch-all-apply 'vla-SetVariable
+                                               (list tempDoc "USERI2" (length sheetLayouts))))
+                          (if (or (vl-catch-all-error-p markerRes)
+                                  (vl-catch-all-error-p markerCountRes))
+                            (princ "\n[DWG ERROR] No se pudo escribir la marca de validacion en la copia temporal.")
+                            (progn
+                              (if (findfile outDwgPath)
+                                (vl-catch-all-apply 'vl-file-delete (list outDwgPath)))
+                              (setq saveRes (AS:diag-call code "GUARDAR_COMO_DWG_FINAL" 'vla-SaveAs (list tempDoc outDwgPath)))
+                              (if (vl-catch-all-error-p saveRes)
+                                (princ (strcat "\n[DWG ERROR] No se pudo guardar el DWG final: "
+                                               (vl-catch-all-error-message saveRes)))
+                                (progn
+                                  (setq size (if (findfile outDwgPath) (vl-file-size outDwgPath) 0)
+                                        validRes (vl-catch-all-apply 'AS:dwg-doc-valid-p
+                                                    (list tempDoc sheetLayouts)))
+                                  (if (and (> size 1000)
+                                           (not (vl-catch-all-error-p validRes)) validRes)
+                                    (progn
+                                      (setq ok T)
+                                      (princ (strcat "\n[DWG OK] " outDwgPath " | " (itoa size)
+                                                     " bytes | Modelo: " (itoa (nth 2 pruneRes))
+                                                     " entidades retiradas | Layouts: "
+                                                     (itoa (nth 3 pruneRes)) " retirados."))
+                                    )
+                                    (progn
+                                      (princ "\n[DWG ERROR] El archivo final no supero la validacion de marca/layouts o su tamano es insuficiente.")
+                                      (if (findfile outDwgPath)
+                                        (vl-catch-all-apply 'vl-file-delete (list outDwgPath)))
+                                    )
+                                  )
+                                )
+                              )
+                            )
+                          )
+                        )
+                      )
+                      ;; Cierra siempre la copia temporal; nunca cierra el maestro.
+                      (if tempDoc
+                        (progn
+                          (setq closeRes (AS:diag-call code "CERRAR_DWG_TEMPORAL" 'vla-Close (list tempDoc :vlax-false)))
+                          (setq tempDoc nil)
+                        )
+                      )
+                      (vl-catch-all-apply 'vla-Activate (list srcDoc))
+                    )
+                  )
+                )
+              )
+              (if (and stagePath (findfile stagePath))
+                (vl-catch-all-apply 'vl-file-delete (list stagePath)))
+            )
+          )
+        )
+      )
+        )
+      )
+    )
+  )
+  ;; Limpieza defensiva si se produjo una excepcion en una de las operaciones COM.
+  (if tempDoc
+    (progn
+      (vl-catch-all-apply 'vla-Activate (list srcDoc))
+      (vl-catch-all-apply 'vla-Close (list tempDoc :vlax-false))
+      (setq tempDoc nil)
+    )
+  )
+  (vl-catch-all-apply 'vla-Activate (list srcDoc))
+  (if (and stagePath (findfile stagePath))
+    (vl-catch-all-apply 'vl-file-delete (list stagePath)))
+  ok
+)
+
+
+
+;; =====================================================================
+;; DIAGNOSTICO HIPERDETALLADO DE TIEMPOS DWG (v56)
+;; Solo instrumentacion: las funciones CORE conservan su cuerpo original.
+;; El registro se guarda junto al DWG maestro en CSV, una fila por etapa.
+;; =====================================================================
+(setq *AS_DWG_DIAG_PATH* nil *AS_DWG_DIAG_ACTIVE* nil)
+(defun AS:diag-ms-now () (getvar "MILLISECS"))
+(defun AS:diag-ms-delta (a b / d)
+  (setq d (- b a))
+  (if (< d 0) (setq d (+ d 4294967296.0)))
+  d
+)
+(defun AS:diag-init (/ base f)
+  (if (null *AS_DWG_DIAG_PATH*)
+    (progn
+      (setq *AS_DWG_DIAG_PATH* (strcat (getvar "DWGPREFIX") "DIAGNOSTICO_TIEMPOS_DWG.csv"))
+      (if (not (findfile *AS_DWG_DIAG_PATH*))
+        (progn
+          (setq f (open *AS_DWG_DIAG_PATH* "w"))
+          (if f (progn
+            (write-line "FECHA_CAD;SECTOR;ETAPA;DURACION_MS;RESULTADO" f)
+            (close f)
+          ))
+        )
+      )
+    )
+  )
+  *AS_DWG_DIAG_PATH*
+)
+(defun AS:diag-log (code stage ms result / f)
+  (AS:diag-init)
+  (setq f (open *AS_DWG_DIAG_PATH* "a"))
+  (if f
+    (progn
+      (write-line
+        (strcat (rtos (getvar "CDATE") 2 6) ";"
+                (if code code "GENERAL") ";" stage ";"
+                (rtos ms 2 0) ";" (if result result "OK")) f)
+      (close f)
+    )
+  )
+  (princ (strcat "\n[DIAG TIEMPOS] " (if code code "GENERAL") " | " stage
+                 " | " (rtos (/ ms 1000.0) 2 3) " s"))
+  ms
+)
+(defun AS:diag-call (code stage fn args / t0 t1 res ms outcome)
+  (if (not *AS_DWG_DIAG_ACTIVE*)
+    (apply fn args)
+    (progn
+      (setq t0 (AS:diag-ms-now)
+            res (vl-catch-all-apply fn args)
+            t1 (AS:diag-ms-now)
+            ms (AS:diag-ms-delta t0 t1)
+            outcome (if (vl-catch-all-error-p res)
+                      (strcat "ERROR: " (vl-catch-all-error-message res))
+                      "OK"))
+      (AS:diag-log code stage ms outcome)
+      res
+    )
+  )
+)
+(defun AS:diag-call-raise (code stage fn args / res)
+  (setq res (AS:diag-call code stage fn args))
+  (if (vl-catch-all-error-p res)
+    (error (vl-catch-all-error-message res))
+  )
+  res
+)
+
+;; Wrappers cronometrados: no cambian argumentos, retorno ni logica de las rutinas.
+(defun AS:dwg-doc-valid-p (doc sheetLayouts)
+  (AS:diag-call-raise (if *AS_DWG_DIAG_CODE* *AS_DWG_DIAG_CODE* "GENERAL")
+                "VALIDACION_INTERNA_LAYOUTS" 'AS:dwg-doc-valid-p-CORE (list doc sheetLayouts))
+)
+(defun AS:dwg-valid-file-p (path sheetLayouts)
+  (AS:diag-call-raise (if *AS_DWG_DIAG_CODE* *AS_DWG_DIAG_CODE* "GENERAL")
+                "COMPROBAR_DWG_EXISTENTE_ABRIR_VALIDAR_CERRAR" 'AS:dwg-valid-file-p-CORE (list path sheetLayouts))
+)
+(defun AS:sector-visible-model-handles (sheetLayouts)
+  (AS:diag-call-raise (if *AS_DWG_DIAG_CODE* *AS_DWG_DIAG_CODE* "GENERAL")
+                "ANALIZAR_VIEWPORTS_Y_ENTIDADES_VISIBLES" 'AS:sector-visible-model-handles-CORE (list sheetLayouts))
+)
+(defun AS:prune-sector-dwg-copy (doc keepHandles sheetLayouts)
+  (AS:diag-call-raise (if *AS_DWG_DIAG_CODE* *AS_DWG_DIAG_CODE* "GENERAL")
+                "RECORTE_MODELO_Y_ELIMINACION_LAYOUTS_AJENOS" 'AS:prune-sector-dwg-copy-CORE (list doc keepHandles sheetLayouts))
+)
+(defun AS:export-sector-dwg (code sheetLayouts outDwgPath)
+  (setq *AS_DWG_DIAG_CODE* code)
+  (AS:diag-call code "EXPORTACION_DWG_TOTAL_COPIA_ABRIR_RECORTAR_GUARDAR" 'AS:export-sector-dwg-CORE
+                (list code sheetLayouts outDwgPath))
+)
+(defun AS:apply-sector-to-layout (layName rec labelIdx polys polyLay hatchLay vertLay rectLay clearBefore)
+  (AS:diag-call-raise layName "GENERAR_GEOMETRIA_LAYOUT_SECTOR" 'AS:apply-sector-to-layout-CORE
+                (list layName rec labelIdx polys polyLay hatchLay vertLay rectLay clearBefore))
+)
+(defun AS:generate-custom-fullpp (code sc polyLay hatchLay vertLay rBox rectLay)
+  (AS:diag-call-raise code "FULLPP_PROPIO_TABLA_VERTICES_DISTANCIAS" 'AS:generate-custom-fullpp-CORE
+                (list code sc polyLay hatchLay vertLay rBox rectLay))
+)
+(defun AS:configure-split-layouts (code rec pBox polyLay hatchLay vertLay scaleDenom)
+  (AS:diag-call-raise code "CONFIGURAR_LAMINAS_VIEWPORTS_Y_CONTENIDOS" 'AS:configure-split-layouts-CORE
+                (list code rec pBox polyLay hatchLay vertLay scaleDenom))
+)
+
+(defun c:DIAG_DWG_TIEMPOS (/ p)
+  (setq p (AS:diag-init))
+  (princ (strcat "\nRegistro de tiempos DWG: " p
+                 "\nEl archivo se crea/actualiza automaticamente al ejecutar AUTO_TODO con exportacion DWG."))
+  (princ)
+)
+
+(defun c:AUTO_TODO (/ *error* oldErr oldCmd oldOsm oldBg oldCtab
+                      csvPath rows total iIni iFin i rec code
+                      polyLay hatchLay vertLay rectLay labelIdx polys res
+                      sc pBox rBox lastEnt ssNew polyEnt rectEnt
+                      doPdf doDwg outPick outDir pdfPath dwgPath fRep repPath
+                      okCnt skipCnt failCnt estado failList pdfOk dflt item delLay nProc nFail stop failStart vlxPath retry probs act pr ppOk
+                      cleanRes cleanEnts cleanLayers cleanRemain hatchCnt
+                      sheetLayouts sheet pdfAllOK dwgOk exportOK vps vpMain edMain vpW vpH panelW panelH reqW reqH overlayBox
+                      pdfCreated pdfKept pdfMissing dwgKept dwgCreated fileOk dwgTry)
+  (setq oldErr *error*
+        oldCmd (getvar "CMDECHO")
+        oldOsm (getvar "OSMODE")
+        oldBg  (getvar "BACKGROUNDPLOT")
+        oldCtab (getvar "CTAB")
+        fRep nil
+        i 0
+        cleanRes nil cleanEnts 0 cleanLayers 0 cleanRemain 0)
+
+  (defun *error* (msg)
+    (if fRep (close fRep))
+    (if *AS_ISOLADO* (AS:restore-sectors))
+    (setq *AS_BATCH_ACTIVO* nil *AS_DWG_DIAG_ACTIVE* nil)
+    (setvar "BACKGROUNDPLOT" oldBg)
+    (setvar "OSMODE" oldOsm)
+    (setvar "CMDECHO" oldCmd)
+    (if (AS:layout-exists-p oldCtab)
+      (setvar "CTAB" oldCtab)
+      (setvar "CTAB" "Model")
+    )
+    (setq *error* oldErr)
+    (if (> i 0)
+      (princ (strcat "\n[AUTO_TODO] Interrumpido en la fila " (itoa i)
+                     ". Vuelve a ejecutar AUTO_TODO: te propondra continuar desde esa fila."))
+    )
+    (if (and msg (not (wcmatch (strcase msg) "*CANCEL*,*QUIT*")))
+      (princ (strcat "\nError en AUTO_TODO: " msg))
+    )
+    (princ)
+  )
+
+  (if (not (AS:layout-exists-p *LAYOUT_BASE*))
+    (princ (strcat "\nERROR: No existe el layout plantilla '" *LAYOUT_BASE* "' en este dibujo."))
+    (progn
+      (setq csvPath (AS:get-csv-path))
+      (if (null csvPath)
+        (princ "\nCancelado: no se selecciono el CSV.")
+        (progn
+          (setq rows (AS:read-csv csvPath)
+                total (length rows))
+          (princ (strcat "\nCSV cargado: " (itoa total) " sectores."))
+          (princ "\nFULLPP PROPIO activo: no se cargara ni abrira FULLPP externo.")
+          (setq dflt (if (and *AS_BATCH_NEXT* (<= *AS_BATCH_NEXT* total)) *AS_BATCH_NEXT* 1))
+          (setq iIni (getint (strcat "\nFila inicial [1-" (itoa total) "] <" (itoa dflt) ">: ")))
+          (if (null iIni) (setq iIni dflt))
+          (setq iFin (getint (strcat "\nFila final [" (itoa iIni) "-" (itoa total) "] <" (itoa total) ">: ")))
+          (if (null iFin) (setq iFin total))
+          (setq iIni (max 1 (min iIni total))
+                iFin (max iIni (min iFin total)))
+
+          ;; Los dos formatos se gestionan de forma independiente.
+          (setq doPdf (AS:get-sino "\nExportar el PDF de cada sector al terminarlo? [Si/No] <Si>: " "Si"))
+          (setq doDwg (AS:get-sino "\nExportar tambien un DWG editable por sector (Modelo + layouts)? [Si/No] <Si>: " "Si"))
+          (setq outDir nil outPick nil)
+          (if (= doPdf "Si")
+            (progn
+              (setq outPick (getfiled "Elige la CARPETA donde guardar los PDFs y DWG (pulsa Guardar)"
+                                      (strcat (getvar "DWGPREFIX") "GUARDAR_AQUI.pdf") "pdf" 1))
+              (if outPick
+                (setq outDir (AS:path-dir outPick))
+                (setq doPdf "No")
+              )
+            )
+          )
+          (if (and (= doDwg "Si") (null outDir))
+            (progn
+              (setq outPick (getfiled "Elige la CARPETA donde guardar los DWG editables (pulsa Guardar)"
+                                      (strcat (getvar "DWGPREFIX") "GUARDAR_AQUI.dwg") "dwg" 1))
+              (if outPick
+                (setq outDir (AS:path-dir outPick))
+                (setq doDwg "No")
+              )
+            )
+          )
+
+          (if (or (= doPdf "Si") (= doDwg "Si"))
+            (princ "\nLos archivos validos que ya existan se conservaran; solo se exportaran los que falten o esten vacios.")
+          )
+
+          ;; Nunca limpiar hasta confirmar todos los formatos solicitados.
+          (setq delLay nil)
+          (if (or (= doPdf "Si") (= doDwg "Si"))
+            (setq delLay
+              (= (AS:get-sino
+                   "\nDespues de verificar TODOS los PDF de las laminas y el DWG del sector (si se solicitan), borrar layouts y objetos generados del sector? [Si/No] <No>: "
+                   "No")
+                 "Si")
+            )
+          )
+
+          (setvar "CMDECHO" 0)
+          (setvar "OSMODE" 0)
+          (setvar "BACKGROUNDPLOT" 0)
+          (setvar "FILLMODE" 1)
+          (setq *AS_BATCH_ACTIVO* T)
+          (setq nProc 0)
+          (princ "\nIndexando etiquetas y poligonos del Modelo...")
+          (setq labelIdx (AS:index-labels)
+                polys (AS:index-polys))
+          (princ (strcat "\nIndexados: " (itoa (length labelIdx)) " codigos y "
+                         (itoa (length polys)) " poligonos."))
+
+          (if (= doDwg "Si")
+            (progn
+              (AS:diag-init)
+              (setq *AS_DWG_DIAG_ACTIVE* T)
+              (princ (strcat "\n[DIAG DWG] Registro detallado: " *AS_DWG_DIAG_PATH*))
+            )
+          )
+          (setq repPath (strcat (getvar "DWGPREFIX") "REPORTE_AUTO_TODO_"
+                                (itoa iIni) "_" (itoa iFin) ".txt")
+                fRep (open repPath "w")
+                okCnt 0 skipCnt 0 failCnt 0 failList nil)
+          (if fRep (write-line "FILA | CODIGO | ESCALA | PDF | DWG | ESTADO" fRep))
+
+          (setq i iIni nFail 0 stop nil failStart nil)
+          (while (and (<= i iFin) (not stop))
+            (setq *AS_DWG_DIAG_SECTOR_START* (AS:diag-ms-now))
+            (setq rec (nth (1- i) rows)
+                  code (cdr (assoc "CODIGO" rec))
+                  polyLay  (strcat "AUTO_SEC_" code "_POLY")
+                  hatchLay (strcat "AUTO_SEC_" code "_HATCH")
+                  vertLay  (strcat "AUTO_SEC_" code "_VERT")
+                  rectLay  (strcat "AUTO_SEC_" code "_CUADRO")
+                  estado "" sc nil
+                  sheetLayouts nil
+                  pdfAllOK (if (= doPdf "Si") nil T)
+                  dwgOk (if (= doDwg "Si") nil T)
+                  pdfCreated 0 pdfKept 0 pdfMissing 0 dwgKept 0 dwgCreated 0)
+            (setq *AS_BATCH_NEXT* i
+                  *AS_DWG_DIAG_CODE* code)
+            (princ (strcat "\n[" (itoa i) "/" (itoa iFin) "] " code " ..."))
+            (cond
+              ((or (null code) (= code ""))
+                (setq estado "CODIGO_VACIO")
+              )
+              ((null (cdr (assoc code labelIdx)))
+                (setq estado "NO_ENCONTRADO_EN_DWG")
+              )
+              (T
+                ;; 1. Preparar capas propias y layout + poligono verde + cuadro guia.
+                (setq *AS_LAST_VERT_LAYER* (strcat "AUTO_SEC_" code "_ANOT_VERT")
+                      *AS_LAST_DIST_LAYER* (strcat "AUTO_SEC_" code "_ANOT_DIST")
+                      *AS_LAST_TABLE_LAYER* (strcat "AUTO_SEC_" code "_ANOT_TABLA")
+                      *AS_LAST_GRID_LAYER* (strcat "AUTO_SEC_" code "_GRILLA")
+                      *AS_LAST_VIV_BORDER_LAYER* (strcat "AUTO_SEC_" code "_VIV_BORDE")
+                      *AS_LAST_VIV_HATCH_LAYER* (strcat "AUTO_SEC_" code "_VIV_HATCH")
+                      *AS_LAST_COLIND_LAYER* (strcat "AUTO_SEC_" code "_COLIND")
+                      *AS_LAST_AFECT3D_LAYER* (strcat "AUTO_SEC_" code "_AFECT2_3D"))
+                (AS:ensure-layer-ex *AS_LAST_VERT_LAYER* 7 nil 1)
+                (AS:ensure-layer-ex *AS_LAST_DIST_LAYER* 7 nil 1)
+                (AS:ensure-layer-ex *AS_LAST_TABLE_LAYER* 7 nil 1)
+                (AS:ensure-layer-ex *AS_LAST_GRID_LAYER* 8 nil 1)
+                (if (not (AS:layout-exists-p code))
+                  (command "_.LAYOUT" "_C" *LAYOUT_BASE* code)
+                )
+                (setq res (AS:apply-sector-to-layout code rec labelIdx polys
+                                                     polyLay hatchLay vertLay rectLay T))
+                (setq hatchCnt (AS:count-hatches-on-layer hatchLay))
+                (if (or (null res) (<= (nth 0 res) 0.0)
+                        (and *MOSTRAR_HATCH* (= hatchCnt 0)))
+                  (progn
+                    (setq estado (if (and res *MOSTRAR_HATCH* (= hatchCnt 0))
+                                   "ERROR_HATCH_NO_GENERADO" "ERROR_LAYOUT"))
+                    (if (and res *MOSTRAR_HATCH* (= hatchCnt 0))
+                      (princ (strcat "\n[ERROR HATCH] No se creo HATCH SOLID en la capa " hatchLay
+                                     ". Este sector no se exportara sin sombreado gris."))
+                    )
+                  )
+                  (progn
+                    (if (> hatchCnt 0)
+                      (princ (strcat "\n[HATCH OK] " (itoa hatchCnt) " relleno(s) gris(es) en " hatchLay "."))
+                    )
+                    (setq sc   (nth 0 res)
+                          pBox *AS_LAST_POLYBOX*
+                          rBox *AS_LAST_RECTBOX*
+                          polyEnt (AS:first-ent-on-layer polyLay)
+                          rectEnt (AS:first-ent-on-layer rectLay))
+                    ;; Copiar solo POLYLINE 3D de AFECTACIONES2 a una capa sin HATCH.
+                    (AS:draw-afect2-3d-copies code pBox)
+                    ;; 2. FULLPP PROPIO: sin dialogos, numeros simples, distancias y cuadro UTM.
+                    (AS:zoom-poly-rect pBox rBox)
+                    (setvar "CTAB" code)
+                    (command "_.PSPACE")
+                    (setq ppOk (AS:generate-custom-fullpp code sc polyLay hatchLay vertLay rBox rectLay))
+                    (if ppOk
+                      (progn
+                        ;; Detectar Viviendas dentro de la extension de las laminas.
+                        (setq sheetLayouts (AS:configure-split-layouts code rec pBox polyLay hatchLay vertLay sc))
+                        (if sheetLayouts
+                          (progn
+                            (setq vps (AS:find-vps code)
+                                  vpMain (nth 0 vps)
+                                  edMain (if vpMain (entget vpMain) nil)
+                                  vpW (if edMain (cdr (assoc 40 edMain)) 0.0)
+                                  vpH (if edMain (cdr (assoc 41 edMain)) 0.0)
+                                  panelW (if (> vpW 0.0) (* vpW (/ sc 1000.0)) 0.0)
+                                  panelH (if (> vpH 0.0) (* vpH (/ sc 1000.0)) 0.0)
+                                  reqW (if (> panelW 0.0) (* panelW (max 1.0 (AS:ceil-positive (/ (* (- (nth 2 pBox) (nth 0 pBox)) *MARGEN_ENCUADRE*) panelW)))) 0.0)
+                                  reqH (if (> panelH 0.0) (* panelH (max 1.0 (AS:ceil-positive (/ (* (- (nth 3 pBox) (nth 1 pBox)) *MARGEN_ENCUADRE*) panelH)))) 0.0))
+                            (if (and (> reqW 0.0) (> reqH 0.0))
+                              (progn
+                                (setq overlayBox
+                                  (list (- (* 0.5 (+ (nth 0 pBox) (nth 2 pBox))) (* 0.5 reqW))
+                                        (- (* 0.5 (+ (nth 1 pBox) (nth 3 pBox))) (* 0.5 reqH))
+                                        (+ (* 0.5 (+ (nth 0 pBox) (nth 2 pBox))) (* 0.5 reqW))
+                                        (+ (* 0.5 (+ (nth 1 pBox) (nth 3 pBox))) (* 0.5 reqH))))
+                                (AS:draw-colindantes code overlayBox)
+                                (AS:draw-vivienda-overlays code overlayBox)
+                              )
+                            )
+                            ;; Reaplicar visibilidad tras crear las capas de vivienda.
+                            (foreach sheet sheetLayouts
+                              (if (not (AS:is-table-sheet sheet))
+                                (progn
+                                  (AS:finalize-sheet-viewports sheet polyLay hatchLay vertLay)
+                                  (AS:force-sheet-annotation-order code sheet polyLay hatchLay)
+                                )
+                              )
+                            )
+                          )
+                        )
+                      )
+                    )
+                    (if *AS_ISOLADO* (AS:restore-sectors))
+                    (if (not ppOk)
+                      (progn
+                        (setq estado "FULLPP_PROPIO_SIN_RESULTADO")
+                        (if (= nFail 0) (setq failStart i))
+                        (setq nFail (1+ nFail))
+                        (if (and *AUTO_PARAR_SI_FALLA* (>= nFail 2)) (setq stop T))
+                      )
+                      (progn
+                        (setq nFail 0)
+                        ;; 3. Crear una lamina por cada geometria/interseccion afectada.
+                        (if (null sheetLayouts)
+                          (setq sheetLayouts (AS:configure-split-layouts code rec pBox polyLay hatchLay vertLay sc)))
+                        (if (null sheetLayouts)
+                          (setq estado "ERROR_CONFIGURANDO_LAMINAS")
+                          (progn
+                            ;; PDF: se comprueba cada lamina individualmente. Los PDF validos
+                            ;; se conservan y solo se crean los que faltan o estan vacios.
+                            (if (= doPdf "Si")
+                              (progn
+                                (setq pdfAllOK T)
+                                (foreach sheet sheetLayouts
+                                  (setq pdfPath (AS:pdf-name outDir sheet))
+                                  (if (AS:pdf-valid-file-p pdfPath)
+                                    (progn
+                                      (setq pdfKept (1+ pdfKept))
+                                      (princ (strcat "\n[PDF EXISTENTE] Se conserva: " pdfPath))
+                                    )
+                                    (progn
+                                      (setq pdfMissing (1+ pdfMissing))
+                                      (if (AS:plot-layout-pdf sheet pdfPath)
+                                        (setq pdfCreated (1+ pdfCreated))
+                                        (setq pdfAllOK nil)
+                                      )
+                                    )
+                                  )
+                                )
+                              )
+                            )
+                            ;; DWG: un archivo por sector con los layouts de todas las laminas.
+                            (if (= doDwg "Si")
+                              (progn
+                                (setq dwgOk nil
+                                      dwgPath (strcat outDir (AS:safe-filename code) ".dwg"))
+                                (if (AS:dwg-valid-file-p dwgPath sheetLayouts)
+                                  (progn
+                                    (setq dwgKept 1 dwgOk T)
+                                    (princ (strcat "\n[DWG EXISTENTE] Se conserva: " dwgPath))
+                                  )
+                                  (progn
+                                    (if (findfile dwgPath)
+                                      (vl-catch-all-apply 'vl-file-delete (list dwgPath)))
+                                    (if (findfile dwgPath)
+                                      (setq dwgOk nil)
+                                      (progn
+                                        (setq dwgTry (vl-catch-all-apply 'AS:export-sector-dwg
+                                                       (list code sheetLayouts dwgPath)))
+                                        (if (vl-catch-all-error-p dwgTry)
+                                          (progn
+                                            (setq dwgOk nil)
+                                            (princ (strcat "\n[DWG ERROR] Error controlado del exportador: "
+                                                           (vl-catch-all-error-message dwgTry)))
+                                          )
+                                          (setq dwgOk dwgTry)
+                                        )
+                                        (if dwgOk (setq dwgCreated 1))
+                                      )
+                                    )
+                                  )
+                                )
+                              )
+                            )
+                            ;; Estado de exportacion conjunta, sin confundir los formatos.
+                            (setq exportOK (and (or (/= doPdf "Si") pdfAllOK)
+                                                (or (/= doDwg "Si") dwgOk)))
+                            (cond
+                              ((not exportOK)
+                                (setq estado
+                                  (cond
+                                    ((and (= doPdf "Si") (not pdfAllOK) (= doDwg "Si") (not dwgOk)) "ERROR_PDF_Y_DWG")
+                                    ((and (= doPdf "Si") (not pdfAllOK)) "ERROR_PDF")
+                                    ((and (= doDwg "Si") (not dwgOk)) "ERROR_DWG")
+                                    (T "ERROR_EXPORTACION")))
+                              )
+                              ((and (= doPdf "Si") (= doDwg "Si"))
+                                (setq estado (if (> (length sheetLayouts) 1)
+                                               "OK_PDF_DWG_MULTILAMINA" "OK_PDF_DWG"))
+                              )
+                              ((= doPdf "Si")
+                                (setq estado (if (> (length sheetLayouts) 1)
+                                               "OK_PDF_MULTILAMINA" "OK_PDF"))
+                              )
+                              ((= doDwg "Si") (setq estado "OK_DWG"))
+                              (T (setq estado (if (> (length sheetLayouts) 1) "OK_MULTILAMINA" "OK")))
+                            )
+                            ;; Limpieza solo si todos los formatos que se pidieron
+                            ;; quedaron verificados (los archivos preexistentes tambien cuentan).
+                            (if (and delLay exportOK)
+                              (progn
+                                (setvar "CTAB" "Model")
+                                (foreach sheet sheetLayouts
+                                  (if (AS:layout-exists-p sheet)
+                                    (command "_.LAYOUT" "_D" sheet)
+                                  )
+                                )
+                                (if (not (AS:layout-exists-p code))
+                                  (progn
+                                    (setq cleanRes (AS:cleanup-generated-sector-code code)
+                                          cleanEnts (car cleanRes)
+                                          cleanLayers (cadr cleanRes)
+                                          cleanRemain (caddr cleanRes)
+                                          estado (if (= cleanRemain 0)
+                                                   (strcat estado "_LIMPIO")
+                                                   (strcat estado "_LIMPIEZA_PARCIAL")))
+                                    (princ (strcat "\n[LIMPIEZA] " code ": "
+                                                   (itoa cleanEnts) " entidades eliminadas; "
+                                                   (itoa cleanLayers) " capas vacias eliminadas; "
+                                                   (itoa cleanRemain) " objetos generados restantes."))
+                                  )
+                                  (setq estado (strcat estado "_LAYOUT_NO_BORRADO"))
+                                )
+                              )
+                            )
+                          )
+                        )
+                      )
+                    )
+                  )
+                )
+              )
+            )
+            ;; Tiempo total de la fila: preparacion, layouts, exportaciones y limpieza.
+            (if (= doDwg "Si")
+              (AS:diag-log code "SECTOR_TOTAL_AUTO_TODO"
+                           (AS:diag-ms-delta *AS_DWG_DIAG_SECTOR_START* (AS:diag-ms-now)) estado)
+            )
+            ;; Contadores y reporte.
+            (cond
+              ((wcmatch estado "OK*")        (setq okCnt (1+ okCnt)))
+              ((wcmatch estado "OMITIDO*")   (setq skipCnt (1+ skipCnt)))
+              (T (setq failCnt (1+ failCnt)
+                       failList (cons (strcat code " (" estado ")") failList)))
+            )
+            (princ (strcat " " estado (if sc (strcat " 1/" (AS:fmt-scale sc)) "")))
+            ;; Guardado periodico del maestro.
+            (if (wcmatch estado "OK*")
+              (progn
+                (setq nProc (1+ nProc))
+                (if (and *AUTO_GUARDAR_CADA* (> *AUTO_GUARDAR_CADA* 0)
+                         (= (rem nProc *AUTO_GUARDAR_CADA*) 0)
+                         (= (getvar "DWGTITLED") 1))
+                  (command "_.QSAVE")
+                )
+              )
+            )
+            (if fRep
+              (write-line (strcat (itoa i) " | " code " | "
+                                  (if sc (strcat "1/" (AS:fmt-scale sc)) "-") " | "
+                                  (if (/= doPdf "Si") "NO_SOLICITADO"
+                                    (if pdfAllOK (strcat "OK_" (itoa (+ pdfKept pdfCreated)) "_" (itoa (length sheetLayouts))) "ERROR")) " | "
+                                  (if (/= doDwg "Si") "NO_SOLICITADO"
+                                    (if dwgOk (if (= dwgKept 1) "EXISTENTE" "OK") "ERROR")) " | " estado) fRep)
+            )
+            (setq i (1+ i))
+          )
+
+          (if fRep (progn (close fRep) (setq fRep nil)))
+          (setq *AS_BATCH_ACTIVO* nil *AS_DWG_DIAG_ACTIVE* nil)
+          (setq *AS_BATCH_NEXT* (if (> iFin total) 1 (1+ iFin)))
+          (if (and stop failStart) (setq *AS_BATCH_NEXT* failStart))
+          (if (> *AS_BATCH_NEXT* total) (setq *AS_BATCH_NEXT* nil))
+          (setq i 0)
+          (if (AS:layout-exists-p oldCtab)
+            (setvar "CTAB" oldCtab)
+            (setvar "CTAB" "Model")
+          )
+          (if stop
+            (princ "\n\n[DETENIDO] FULLPP no genero resultado en 2 sectores seguidos. Revisa el mensaje de arriba, corrige y vuelve a ejecutar AUTO_TODO (continuara desde esa fila).")
+          )
+          (princ (strcat "\n\nAUTO_TODO TERMINADO | OK: " (itoa okCnt)
+                         " | Omitidos: " (itoa skipCnt)
+                         " | Con problemas: " (itoa failCnt)))
+          (princ "\nFILLMODE=1: rellenos SOLID activados para mostrar y trazar el hatch gris.")
+          (if delLay (princ "\nLimpieza activada: solo se ejecuta despues de verificar todos los formatos solicitados (PDF y/o DWG)."))
+          (if failList
+            (progn
+              (princ "\nSectores a revisar:")
+              (foreach item (reverse failList) (princ (strcat "\n  - " item)))
+            )
+          )
+          (if outDir (princ (strcat "\nArchivos exportados en: " outDir)))
+          (princ (strcat "\nReporte: " repPath))
+        )
+      )
+    )
+  )
+  (setvar "BACKGROUNDPLOT" oldBg)
+  (setvar "OSMODE" oldOsm)
+  (setvar "CMDECHO" oldCmd)
+  (setq *error* oldErr)
+  (princ)
+)
+
+;; Limpia objetos generados de un unico sector por codigo. No borra la fuente GIS.
+(defun c:LIMPIAR_SECTOR_GENERADO (/ code res ok)
+  (setq code (AS:trim (getstring T "\nCodigo exacto del sector a limpiar: ")))
+  (if (/= code "")
+    (progn
+      (setq ok (AS:get-sino
+                 (strcat "\nEliminar solo objetos generados AUTO_SEC_ de " code "? [Si/No] <No>: ")
+                 "No"))
+      (if (= ok "Si")
+        (progn
+          (setq res (AS:cleanup-generated-sector-code code))
+          (princ (strcat "\n[LIMPIEZA] " code ": " (itoa (car res))
+                         " entidades y " (itoa (cadr res)) " capas eliminadas."))
+        )
+        (princ "\n[LIMPIEZA] Cancelada; no se borro nada.")
+      )
+    )
+  )
+  (princ)
+)
+
+;; =====================================================================
+;; COMANDO 7: LIMPIAR_AUTO_SECTORES
+;; =====================================================================
+
+(defun c:LIMPIAR_AUTO_SECTORES (/ ss i n cnt tab layName)
+  (setq cnt 0)
+  (foreach layName (list *CAPA_POLY2D* *CAPA_HATCH* *CAPA_VERTICES* *CAPA_CUADRO_GUIA*)
+    (setq ss (ssget "_X" (list (cons 8 layName) '(410 . "Model"))))
+    (if ss
+      (progn
+        (setq i 0 n (sslength ss))
+        (while (< i n)
+          (entdel (ssname ss i))
+          (setq i (1+ i) cnt (1+ cnt))
+        )
+      )
+    )
+  )
+  (setq ss (ssget "_X" '((8 . "AUTO_SEC_*") (410 . "Model"))))
+  (if ss
+    (progn
+      (setq i 0 n (sslength ss))
+      (while (< i n)
+        (entdel (ssname ss i))
+        (setq i (1+ i) cnt (1+ cnt))
+      )
+    )
+  )
+  ;; Las tablas v11 viven en Espacio Papel, una por layout. Limpiarlas tambien.
+  (foreach tab (layoutlist)
+    (setq ss (ssget "_X"
+              (list (cons 8 (strcat "AUTO_SEC_" tab "_ANOT_TABLA"))
+                    (cons 410 tab))))
+    (if ss
+      (progn
+        (setq i 0 n (sslength ss))
+        (while (< i n)
+          (entdel (ssname ss i))
+          (setq i (1+ i) cnt (1+ cnt))
+        )
+      )
+    )
+  )
+  (princ (strcat "\n[OK] Eliminadas " (itoa cnt)
+                 " entidades generadas por AUTO_SECTORES en Modelo y Espacio Papel."))
+  (princ)
+)
+
+(princ "\n====================================================================")
+
+
+;; =====================================================================
+;; v52 - ANOTACIONES ADAPTATIVAS PARA IMPRESION A3
+;; - Reserva el espacio de las progresivas del eje antes de ubicar vertices/cotas.
+;; - Busca posiciones cercanas libres alrededor del elemento; no crea leaders.
+;; - Si la densidad lo exige, reduce el texto localmente y de forma limitada.
+;; - Registra las cajas reales de vertices y distancias para evitar solapes mutuos.
+;; =====================================================================
+
+(defun AS:pp-box-clear (box boxes pad / hit b)
+  (setq hit nil)
+  (foreach b boxes
+    (if (AS:pp-box-hit box b pad) (setq hit T))
+  )
+  (not hit)
+)
+
+(defun AS:pp-overlap-count (box boxes pad / cnt b)
+  (setq cnt 0)
+  (foreach b boxes
+    (if (AS:pp-box-hit box b pad) (setq cnt (1+ cnt)))
+  )
+  cnt
+)
+
+(defun AS:pp-road-label-boxes (pts / ss i n en ed pt h str rot w cx cy box out
+                                  x1 y1 x2 y2 pad)
+  ;; Cajas conservadoras de MTEXT de progresivas del eje cercanas a la pieza.
+  ;; No se incluyen textos cartograficos ajenos al eje para no vaciar el mapa.
+  (setq out nil x1 1e99 y1 1e99 x2 -1e99 y2 -1e99)
+  (foreach pt pts
+    (setq x1 (min x1 (car pt)) y1 (min y1 (cadr pt))
+          x2 (max x2 (car pt)) y2 (max y2 (cadr pt)))
+  )
+  (setq pad (max 12.0 (* 0.035 (max (- x2 x1) (- y2 y1))))
+        ss (ssget "_X" (list '(0 . "MTEXT") '(8 . "C-ROAD-STAN-MAJR") '(410 . "Model"))))
+  (if ss
+    (progn
+      (setq i 0 n (sslength ss))
+      (while (< i n)
+        (setq en (ssname ss i) ed (entget en)
+              pt (cdr (assoc 10 ed))
+              h (if (assoc 40 ed) (cdr (assoc 40 ed)) 1.0)
+              str (AS:text-full ed)
+              rot (if (assoc 50 ed) (cdr (assoc 50 ed)) 0.0)
+              w (if (and (assoc 41 ed) (> (cdr (assoc 41 ed)) 0.0))
+                  (cdr (assoc 41 ed))
+                  (* h (max 2.0 (* 0.68 (strlen str))))))
+        (if (and pt
+                 (>= (car pt) (- x1 pad)) (<= (car pt) (+ x2 pad))
+                 (>= (cadr pt) (- y1 pad)) (<= (cadr pt) (+ y2 pad)))
+          (progn
+            ;; MText ancla en esquina; estimar centro conservador de su caja.
+            (setq cx (+ (car pt) (* 0.5 w (cos rot))
+                        (* 0.5 h (sin rot)))
+                  cy (+ (cadr pt) (* 0.5 w (sin rot))
+                        (* -0.5 h (cos rot)))
+                  box (AS:pp-text-box (list cx cy) (* 1.18 h) str rot))
+            (setq out (cons box out))
+          )
+        )
+        (setq i (1+ i))
+      )
+    )
+  )
+  out
+)
+
+(defun AS:pp-place-label (pt outAng str h lay haloLay pts /
+                           dirs radii scales scaleTry ang rad q box chosen
+                           best bestScore score pad hh)
+  ;; Etiqueta horizontal proxima al vertice. Se prueban posiciones alrededor
+  ;; de la esquina y tres tamanos, sin lineas guia ni llamadas externas.
+  (setq dirs (list outAng (+ outAng 0.523599) (- outAng 0.523599)
+                    (+ outAng 1.047198) (- outAng 1.047198)
+                    (+ outAng 1.570796) (- outAng 1.570796)
+                    (+ outAng 2.094395) (- outAng 2.094395)
+                    (+ outAng 2.617994) (- outAng 2.617994)
+                    (+ outAng 3.141593))
+        radii (list 1.55 2.05 2.70 3.50 4.50 5.70 7.00)
+        scales '(1.0 0.92 0.85)
+        chosen nil best nil bestScore 1e99)
+  (foreach scaleTry scales
+    (setq hh (* h scaleTry) pad (* 0.10 hh))
+    (foreach rad radii
+      (foreach ang dirs
+        (setq q (list (+ (car pt) (* rad hh (cos ang)))
+                      (+ (cadr pt) (* rad hh (sin ang))))
+              box (AS:pp-text-box q hh str 0.0))
+        (if (not (AS:pt-in-poly (car q) (cadr q) pts))
+          (progn
+            (setq score (AS:pp-overlap-count box *AS_ANN_BOXES* pad))
+            (if (< score bestScore)
+              (setq bestScore score best (list q box hh)))
+            (if (and (= score 0) (null chosen))
+              (setq chosen (list q box hh)))
+          )
+        )
+      )
+    )
+  )
+  (if (null chosen) (setq chosen best))
+  (if chosen
+    (progn
+      (AS:pp-make-white-halo-text str (car chosen) (caddr chosen) 0.0 haloLay)
+      (AS:pp-make-bold-text str (car chosen) (caddr chosen) 0.0 lay 7 1)
+      (setq *AS_ANN_BOXES* (cons (cadr chosen) *AS_ANN_BOXES*))
+    )
+  )
+)
+
+(defun AS:pp-distance (a b dist sc lay pts annH /
+                        dx dy len ux uy nx ny ang h str mid width dirs offs shifts
+                        dir off shift q box chosen best bestScore score pad hh scales)
+  ;; Cota paralela al lado, con busqueda local en ambos lados y desplazamiento
+  ;; tangencial moderado. El texto nunca se conecta con leaders.
+  (setq dx (- (car b) (car a)) dy (- (cadr b) (cadr a))
+        len (max 1e-9 (sqrt (+ (* dx dx) (* dy dy))))
+        ux (/ dx len) uy (/ dy len)
+        nx (- uy) ny ux
+        ang (atan dy dx))
+  (cond ((> ang (/ pi 2.0)) (setq ang (- ang pi)))
+        ((<= ang (- (/ pi 2.0))) (setq ang (+ ang pi))))
+  (setq h annH str (rtos dist 2 2)
+        mid (list (* 0.5 (+ (car a) (car b))) (* 0.5 (+ (cadr a) (cadr b))))
+        width (* h (max 1.0 (* 0.68 (strlen str))))
+        dirs (list (list nx ny) (list (- nx) (- ny)))
+        offs (list 1.25 1.65 2.15 2.80 3.60 4.60)
+        shifts (list 0.0 (* 0.22 width) (* -0.22 width)
+                     (* 0.42 width) (* -0.42 width))
+        scales '(1.0 0.96 0.92)
+        chosen nil best nil bestScore 1e99)
+  (foreach scaleTry scales
+    (setq hh (* h scaleTry) pad (* 0.08 hh)
+          width (* hh (max 1.0 (* 0.68 (strlen str)))))
+    (foreach off offs
+      (foreach dir dirs
+        (foreach shift shifts
+          (setq q (list (+ (car mid) (* (car dir) off hh) (* ux shift))
+                        (+ (cadr mid) (* (cadr dir) off hh) (* uy shift)))
+                box (AS:pp-text-box q hh str ang)
+                score (AS:pp-overlap-count box *AS_ANN_BOXES* pad))
+          (if (< score bestScore)
+            (setq bestScore score best (list q box hh)))
+          (if (and (= score 0) (null chosen))
+            (setq chosen (list q box hh)))
+        )
+      )
+    )
+  )
+  (if (null chosen) (setq chosen best))
+  (if chosen
+    (progn
+      (AS:pp-make-text str (car chosen) (caddr chosen) ang lay 7 1)
+      (setq *AS_ANN_BOXES* (cons (cadr chosen) *AS_ANN_BOXES*))
+    )
+  )
+)
+
+(princ "\\n AUTO_SECTORES_LT2026_v56_DIAGNOSTICO_TIEMPOS_DWG.lsp cargado (A3: reserva progresivas, evita solapes y ajusta tamanos localmente sin leaders).")
+
+(princ "\n Comandos: MARCAR_CUADRO_TABLA | PROBAR_SECTOR | DIAG_TABLA_VP | IR_FULLPP")
+(princ "\n           AJUSTAR_FULLPP | ENCAJAR_TABLA | GENERAR_LAYOUTS")
+(princ "\n           AUTO_TODO | FULLPP_AUTO | EXPORTAR_PDFS | EXPORTAR_LAYOUTS | GRILLA_COORD | TEXTOS_NEGRO | DIAG_CAPAS_PLANOS | DIAG_AFECTACIONES | DIAG_DWG_TIEMPOS | LIMPIAR_AUTO_SECTORES | LIMPIAR_SECTOR_GENERADO")
+(princ "\n====================================================================\n")
+(princ)
+
+
+;; =====================================================================
+;; v53 - JERARQUIA DE VERTICES Y PROXIMIDAD A3
+;; - Todos los vertices se colocan antes que las distancias.
+;; - El texto de vertice busca el punto libre mas cercano a su simbolo.
+;; - Se calcula la separacion minima desde el radio real del circulo del vertice.
+;; - Se conserva una jerarquia minima de 1.22:1 entre vertices y distancias.
+;; - No se crean leaders ni lineas auxiliares.
+;; =====================================================================
+
+(defun AS:pp-place-label (pt outAng str h lay haloLay pts markerR /
+                           dirs gaps scales scaleTry hh ang gap rad q box chosen
+                           best bestScore score pad support)
+  (setq dirs (list outAng
+                   (+ outAng 0.523599) (- outAng 0.523599)
+                   (+ outAng 1.047198) (- outAng 1.047198)
+                   (+ outAng 1.570796) (- outAng 1.570796)
+                   (+ outAng 2.094395) (- outAng 2.094395)
+                   (+ outAng 2.617994) (- outAng 2.617994)
+                   (+ outAng 3.141593))
+        ;; Incrementos desde la separacion minima marcador-texto.
+        gaps '(0.08 0.18 0.32 0.50 0.72 1.00 1.35 1.80 2.40 3.20 4.20)
+        scales '(1.0 0.97 0.94)
+        chosen nil best nil bestScore 1e99)
+  (foreach scaleTry scales
+    ;; Dejar de probar escalas menores en cuanto haya una posicion libre.
+    (if (null chosen)
+      (progn
+        (setq hh (* h scaleTry)
+              pad (* 0.14 hh))
+        (foreach gap gaps
+          ;; Probar primero todas las direcciones a la distancia minima; solo
+          ;; alejar la etiqueta si ninguna orientacion cercana esta libre.
+          (if (null chosen)
+            (foreach ang dirs
+              (if (null chosen)
+                (progn
+                  ;; Proyeccion aproximada de la caja de texto en la direccion de salida.
+                  ;; El marcador queda libre y el texto comienza inmediatamente despues.
+                  (setq support (+ (* 0.68 hh (abs (cos ang)))
+                                   (* 0.50 hh (abs (sin ang)))))
+                  (setq rad (+ markerR support (* gap hh))
+                        q (list (+ (car pt) (* rad (cos ang)))
+                                (+ (cadr pt) (* rad (sin ang))))
+                        box (AS:pp-text-box q hh str 0.0))
+                  (if (not (AS:pt-in-poly (car q) (cadr q) pts))
+                    (progn
+                      (setq score (AS:pp-overlap-count box *AS_ANN_BOXES* pad))
+                      (if (< score bestScore)
+                        (setq bestScore score best (list q box hh)))
+                      ;; La primera opcion libre es la mas cercana con el mayor tamaño.
+                      (if (= score 0)
+                        (setq chosen (list q box hh)))
+                    )
+                  )
+                )
+              )
+            )
+          )
+        )
+      )
+    )
+  )
+  (if (null chosen) (setq chosen best))
+  (if chosen
+    (progn
+      (AS:pp-make-white-halo-text str (car chosen) (caddr chosen) 0.0 haloLay)
+      (AS:pp-make-bold-text str (car chosen) (caddr chosen) 0.0 lay 7 1)
+      (setq *AS_ANN_BOXES* (cons (cadr chosen) *AS_ANN_BOXES*))
+    )
+  )
+)
+
+
+
+;; Diagnostico de solo lectura: confirma las fuentes geometricas disponibles.
+(defun AS:diag-layer-geometry (lay / ss i n en ed typ flags nLw nPoly nClosed n3d nHatch nHatchLoop nOther pts)
+  (setq ss (ssget "_X" (list (cons 8 lay) '(410 . "Model")))
+        nLw 0 nPoly 0 nClosed 0 n3d 0 nHatch 0 nHatchLoop 0 nOther 0)
+  (if ss
+    (progn
+      (setq i 0 n (sslength ss))
+      (while (< i n)
+        (setq en (ssname ss i) ed (entget en)
+              typ (cdr (assoc 0 ed))
+              flags (if (assoc 70 ed) (cdr (assoc 70 ed)) 0))
+        (cond
+          ((= typ "LWPOLYLINE")
+            (setq nLw (1+ nLw))
+            (if (/= 0 (logand flags 1)) (setq nClosed (1+ nClosed)))
+          )
+          ((= typ "POLYLINE")
+            (setq nPoly (1+ nPoly))
+            (if (/= 0 (logand flags 1)) (setq nClosed (1+ nClosed)))
+            (if (/= 0 (logand flags 8)) (setq n3d (1+ n3d)))
+          )
+          ((= typ "HATCH")
+            (setq nHatch (1+ nHatch))
+            (if (AS:hatch-poly-pts en) (setq nHatchLoop (1+ nHatchLoop)))
+          )
+          (T (setq nOther (1+ nOther)))
+        )
+        (setq i (1+ i))
+      )
+    )
+  )
+  (princ (strcat "\n  " lay ": LWPOLYLINE=" (itoa nLw)
+                 " | POLYLINE=" (itoa nPoly)
+                 " | cerradas=" (itoa nClosed)
+                 " | 3D=" (itoa n3d)
+                 " | HATCH=" (itoa nHatch)
+                 " | HATCH con contorno cerrado recuperable=" (itoa nHatchLoop)
+                 " | otros=" (itoa nOther)))
+  (list nLw nPoly nClosed n3d nHatch nHatchLoop nOther)
+)
+
+(defun C:DIAG_AFECTACIONES (/)
+  (princ "\n[DIAG AFECTACIONES] Solo lectura; no modifica entidades ni capas.")
+  (AS:diag-layer-geometry "AFECTACIONES2")
+  (AS:diag-layer-geometry "M_Pluma 0.10")
+  (AS:diag-layer-geometry "Predios_Afectados")
+  (AS:diag-layer-geometry "DV_GIS")
+  (princ "\n[DIAG AFECTACIONES] Si HATCH recuperable=0, el hatch usa limites edge-based, bulges o datos no poligonales y requiere otro metodo.")
+  (princ "\n[DIAG AFECTACIONES] Fin.")
+  (princ)
+)
+
+(princ "\n AUTO_SECTORES_LT2026_v56_DIAGNOSTICO_TIEMPOS_DWG.lsp cargado (vertices prioritarios, mas cercanos y distancias ligeramente mayores; sin leaders).")
