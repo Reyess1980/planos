@@ -15311,17 +15311,25 @@
   found)
 (defun AS:v90-edge-adjacent-p (i j n)
   (or (<= (abs (- i j)) 1) (= (abs (- i j)) (1- n))))
-(defun AS:v90-group-omissions (/ groups item g other hit n)
+(defun AS:v90-group-omissions (/ groups item g other hits members n)
+  ;; Une tambien grupos previos cuando un lado omitido hace de puente.
+  ;; Asi cada cadena contigua de lados de la misma poligonal genera un Dxx.
   (setq groups nil)
   (foreach item *AS_V90_OMITTED_DISTANCES*
-    (setq hit nil n (length (nth 4 item)))
+    (setq hits nil n (length (nth 4 item)))
     (foreach g groups
-      (if (and (not hit) (= (car g) (nth 7 item)))
+      (if (= (car g) (nth 7 item))
         (foreach other (cadr g)
           (if (AS:v90-edge-adjacent-p (nth 6 item) (nth 6 other) n)
-            (setq hit g)))))
-    (if hit
-      (setq groups (subst (list (car hit) (append (cadr hit) (list item))) hit groups))
+            (if (not (member g hits)) (setq hits (append hits (list g)))))))
+    )
+    (if hits
+      (progn
+        (setq members (list item))
+        (foreach g hits (setq members (append members (cadr g))))
+        (setq groups (vl-remove-if '(lambda (x) (member x hits)) groups)
+              members (vl-sort members '(lambda (a b) (< (nth 6 a) (nth 6 b))))
+              groups (append groups (list (list (nth 7 item) members)))))
       (setq groups (append groups (list (list (nth 7 item) (list item))))))
   )
   groups)
@@ -15568,7 +15576,7 @@
   (setq oldTab (getvar "CTAB") ok T groups nil names nil i 1)
   (AS:v90-delete-old-detail-layouts code)
   (setq groups (AS:v90-group-omissions))
-  (if (> (length groups) 999) (setq ok nil))
+  (if (> (length groups) 99) (setq ok nil))
   (foreach group groups
     (if ok
       (if (AS:v90-create-detail-sheet code sectorRec group i)
