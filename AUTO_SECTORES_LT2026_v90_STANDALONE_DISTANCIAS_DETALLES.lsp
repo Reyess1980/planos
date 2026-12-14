@@ -13305,11 +13305,16 @@
                             ;; las mascaras de Papel de cada lamina.
                             (foreach sheet sheetLayouts
                               (if (not (AS:is-table-sheet sheet))
-                                (if *AS_GIANT_MODEL_ONCE*
+                                (if (AS:v90-detail-layout-p sheet)
+                                  ;; No reactivar VTX_XX/DST_XX normales en Dxx:
+                                  ;; la hoja conserva sus capas de detalle aisladas.
                                   (AS:finalize-giant-sheet-light sheet)
-                                  (progn
-                                    (AS:finalize-sheet-viewports sheet polyLay hatchLay vertLay)
-                                    (AS:force-sheet-annotation-order code sheet polyLay hatchLay)
+                                  (if *AS_GIANT_MODEL_ONCE*
+                                    (AS:finalize-giant-sheet-light sheet)
+                                    (progn
+                                      (AS:finalize-sheet-viewports sheet polyLay hatchLay vertLay)
+                                      (AS:force-sheet-annotation-order code sheet polyLay hatchLay)
+                                    )
                                   )
                                 )
                               )
@@ -15693,6 +15698,11 @@
     (AS:diag-call-raise code "CONFIGURAR_LAMINAS_VIEWPORTS_Y_CONTENIDOS"
       'AS:configure-split-layouts-CORE (list code rec pBox polyLay hatchLay vertLay scaleDenom)))
   (if sheetLayouts (AS:v90-create-details code rec sheetLayouts) nil))
+
+(defun AS:v90-detail-layout-p (layoutName)
+  (and *AS_V90_DETAIL_LAYOUTS*
+       (member (strcase layoutName) (mapcar 'strcase *AS_V90_DETAIL_LAYOUTS*)))
+)
 
 (princ "\n[v90 STANDALONE] v88/v89 y recuperacion de distancias por zonas Dxx activadas.")
 (princ)
