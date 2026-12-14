@@ -15407,6 +15407,25 @@
   (and ok (= madeCount (length items)))
 )
 
+
+(defun AS:v90-pick-detail-scale (regionW regionH vpW vpH /
+                                 sw sh sReq chosen sc fallback)
+  ;; A diferencia de AS:pick-scale, no impone MIN_VENTANA_M=15 m:
+  ;; el viewport se acerca al rectangulo real del grupo de lados omitidos.
+  (setq sw (/ (* (max 0.25 regionW) 1000.0) (max 1.0 vpW))
+        sh (/ (* (max 0.25 regionH) 1000.0) (max 1.0 vpH))
+        sReq (max sw sh) chosen nil)
+  (foreach sc *ESCALAS_STD*
+    (if (and (null chosen) (>= (float sc) sReq))
+      (setq chosen (float sc))))
+  (if chosen
+    chosen
+    (progn
+      (setq fallback (* 1000.0 (AS:ceil-positive (/ sReq 1000.0))))
+      (max fallback (float (car (last *ESCALAS_STD*)))))
+  )
+)
+
 (defun AS:v90-create-detail-sheet (code sectorRec group pageNo /
                                          items firstItem srcLay detailLay dLay eLay
                                          tableLay oldTab vps vpMain vpUbic vpTabla
@@ -15447,7 +15466,7 @@
                 vpH (if ed (cdr (assoc 41 ed)) 0.0))
           (if (and vpMain (> vpW 0.0) (> vpH 0.0))
             (progn
-              (setq scale (AS:pick-scale regW regH vpW vpH)
+              (setq scale (AS:v90-pick-detail-scale regW regH vpW vpH)
                     viewH (* vpH (/ scale 1000.0))
                     allAnn (AS:v90-map-annotation-layers code)
                     allDetail (append (AS:v90-detail-layer-list code) (list dLay eLay)))
