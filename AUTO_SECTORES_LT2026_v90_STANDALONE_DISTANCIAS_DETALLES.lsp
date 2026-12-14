@@ -14981,6 +14981,7 @@
 (setq *AS_V90_RECOVERED_DISTANCES* nil)
 (setq *AS_V90_PLACEHOLDER_FAILURES* nil)
 (setq *AS_V90_CREATION_FAILURES* nil)
+(setq *AS_V90_DETAIL_OVERLAPS* nil)
 (setq *AS_V90_VP_CHECKS* nil)
 (setq *AS_V90_DETAIL_LAYOUTS* nil)
 (setq *AS_V90_DETAIL_PREFIX* "ASV90_DIST")
@@ -15220,7 +15221,7 @@
                                   ss n)
   (setq *AS_V90_OMITTED_DISTANCES* nil *AS_V90_RECOVERED_DISTANCES* nil
         *AS_V90_PLACEHOLDER_FAILURES* nil *AS_V90_CREATION_FAILURES* nil
-        *AS_V90_VP_CHECKS* nil *AS_V90_DETAIL_LAYOUTS* nil
+        *AS_V90_DETAIL_OVERLAPS* nil *AS_V90_VP_CHECKS* nil *AS_V90_DETAIL_LAYOUTS* nil
         ss (ssget "_X" (list '(0 . "LWPOLYLINE") (cons 8 polyLay) '(410 . "Model")))
         n (if ss (sslength ss) 0))
   (if (and (> n 1) (not *AS_GIANT_MODEL_ONCE*) (not *AS_GIANT_PLAN_FAILED*))
@@ -15336,9 +15337,17 @@
 
 (defun AS:v90-draw-zone-items (items scale dLay eLay detailLay vpMain center /
                                     item a b dist key dx dy len ux uy nx ny dot mid
-                                    ang h q str en rank offset shift circleR seen pt)
+                                    ang h q str en rank offset circleR seen pt
+                                    dirs offsets shifts off dir shiftMax shift box chosen
+                                    best bestScore score oldBoxes oldDense ok madeCount)
+  ;; Coloca todas las cotas paralelas y muy cerca de su propio lado.
+  ;; Cada posicion se prueba contra las cotas previas y progresivas existentes.
   (setq rank 0 circleR (* *AS_V90_DETAIL_CIRCLE_MM* (/ scale 1000.0))
-        h (* *AS_V90_DETAIL_TEXT_MM* (/ scale 1000.0)) seen nil)
+        h (* *AS_V90_DETAIL_TEXT_MM* (/ scale 1000.0))
+        seen nil oldBoxes *AS_ANN_BOXES* oldDense *AS_DENSE_ANNOTATIONS*
+        ok T madeCount 0
+        *AS_DENSE_ANNOTATIONS* nil
+        *AS_ANN_BOXES* (AS:pp-road-label-boxes (nth 4 (car items)) nil))
   (foreach item items
     (setq a (nth 1 item) b (nth 2 item) dist (nth 3 item) key (nth 0 item)
           dx (- (car b) (car a)) dy (- (cadr b) (cadr a))
@@ -15355,21 +15364,47 @@
               (append *AS_V90_CREATION_FAILURES* (list (strcat key "_MARCADOR")))))
           (setq seen (append seen (list pt)))))
     )
-    (setq offset (* h (+ 1.15 (* 0.35 (rem rank 3))))
-          shift (* h (if (= (rem rank 2) 0) -0.15 0.15))
-          q (list (+ (car mid) (* nx offset) (* ux shift))
-                  (+ (cadr mid) (* ny offset) (* uy shift)))
-          ang (AS:v90-label-angle a b) str (rtos dist 2 2)
-          en (AS:pp-make-text str q h ang dLay 7 1))
-    (if (and en (AS:v90-tag-entity en key))
-      (setq *AS_V90_RECOVERED_DISTANCES*
-        (append *AS_V90_RECOVERED_DISTANCES* (list (list key en dLay detailLay vpMain))))
-      (setq *AS_V90_CREATION_FAILURES* (append *AS_V90_CREATION_FAILURES* (list key))))
+    (setq str (rtos dist 2 2)
+          dirs (list (list nx ny) (list (- nx) (- ny)))
+          offsets '(1.15 1.45 1.75 2.05 2.40 2.75)
+          shiftMax (min (* 0.28 len) (* 0.28 h (max 1.0 (* 0.68 (strlen str)))))
+          shifts (list 0.0 shiftMax (- shiftMax) (* 0.5 shiftMax) (* -0.5 shiftMax))
+          chosen nil best nil bestScore 1e99)
+    (foreach off offsets
+      (foreach dir dirs
+        (foreach shift shifts
+          (if (null chosen)
+            (progn
+              (setq q (list (+ (car mid) (* (car dir) off h) (* ux shift))
+                            (+ (cadr mid) (* (cadr dir) off h) (* uy shift)))
+                    box (AS:pp-text-box q h str (AS:v90-label-angle a b))
+                    score (AS:pp-overlap-count box *AS_ANN_BOXES* (* 0.02 h)))
+              (if (< score bestScore)
+                (setq bestScore score best (list q box)))
+              (if (= score 0) (setq chosen (list q box))))))))
+    (if (null chosen)
+      (progn
+        (setq chosen best ok nil
+              *AS_V90_DETAIL_OVERLAPS*
+                (append *AS_V90_DETAIL_OVERLAPS* (list key)))
+        (princ (strcat "\n[v90 ERROR SOLAPE DETALLE] " key
+                       " | no existe posicion libre junto al lado."))))
+    (if (and chosen
+             (setq en (AS:pp-make-text str (car chosen) h (AS:v90-label-angle a b) dLay 7 1))
+             (AS:v90-tag-entity en key))
+      (progn
+        (setq *AS_ANN_BOXES* (cons (cadr chosen) *AS_ANN_BOXES*)
+              *AS_V90_RECOVERED_DISTANCES*
+                (append *AS_V90_RECOVERED_DISTANCES*
+                  (list (list key en dLay detailLay vpMain)))
+              madeCount (1+ madeCount)))
+      (progn
+        (setq ok nil
+              *AS_V90_CREATION_FAILURES*
+                (append *AS_V90_CREATION_FAILURES* (list key)))))
     (setq rank (1+ rank)))
-  (= (length items)
-     (length (vl-remove-if-not
-       '(lambda (r) (member (car r) (mapcar '(lambda (x) (car x)) items)))
-       *AS_V90_RECOVERED_DISTANCES*)))
+  (setq *AS_ANN_BOXES* oldBoxes *AS_DENSE_ANNOTATIONS* oldDense)
+  (and ok (= madeCount (length items)))
 )
 
 (defun AS:v90-create-detail-sheet (code sectorRec group pageNo /
@@ -15498,6 +15533,7 @@
                                           phEnt dtEnt recovered layer layoutName vpEnt expected
                                           vpOk phEd dtEd ok)
   (setq ok (and (null *AS_V90_PLACEHOLDER_FAILURES*) (null *AS_V90_CREATION_FAILURES*)
+                (null *AS_V90_DETAIL_OVERLAPS*)
                 (= (length *AS_V90_RECOVERED_DISTANCES*) (length *AS_V90_OMITTED_DISTANCES*)))
         ss (ssget "_X" (list '(0 . "TEXT") '(410 . "Model")))
         n (if ss (sslength ss) 0))
