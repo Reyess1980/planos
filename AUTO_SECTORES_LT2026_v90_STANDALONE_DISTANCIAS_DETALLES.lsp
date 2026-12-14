@@ -15245,7 +15245,7 @@
       (setq out (append out (list nm))))
     (setq rec (tblnext "LAYER")))
   out)
-(defun AS:v90-delete-old-detail-layouts (code / oldTab layouts nm suffix prefix)
+(defun AS:v90-delete-old-detail-layouts (code / oldTab layouts nm suffix prefix layers lay)
   (setq oldTab (getvar "CTAB") layouts (layoutlist)
         prefix (strcase (substr code 1 (min (strlen code) 27))))
   (foreach nm layouts
@@ -15256,9 +15256,15 @@
       (progn
         (if (= (strcase (getvar "CTAB")) (strcase nm)) (setvar "CTAB" "Model"))
         (command "_.LAYOUT" "_D" nm))))
+  (setq layers (AS:v90-detail-layer-list code))
+  (foreach lay layers (AS:clear-layer lay))
   (if (AS:layout-exists-p oldTab) (setvar "CTAB" oldTab))
   T)
-(defun AS:v90-map-annotation-layers (code) (AS:panel-annotation-layer-list code))
+(defun AS:v90-map-annotation-layers (code / out tableLay)
+  (setq out (AS:panel-annotation-layer-list code)
+        tableLay (strcat "AUTO_SEC_" code "_ANOT_TABLA"))
+  (if (tblsearch "LAYER" tableLay) (setq out (append out (list tableLay))))
+  out)
 (defun AS:v90-vp-freeze-batched (vpEnt layers / batch item count result ok)
   (setq batch nil count 0 ok T)
   (foreach item layers
@@ -15348,7 +15354,8 @@
                                          tableLay oldTab vps vpMain vpUbic vpTabla
                                          ed vpW vpH minX minY maxX maxY pt center
                                          spanW spanH regW regH scale viewH allAnn allDetail
-                                         freezeOK thawOK blankOK drawOK tableResult)
+                                         freezeOK thawOK blankOK drawOK tableResult
+                                         oldPPTarget oldPPScale)
   (setq items (cadr group) firstItem (car items)
         srcLay (AS:v90-source-layout code (nth 5 firstItem))
         detailLay (AS:v90-detail-sheet-name code pageNo)
@@ -15356,6 +15363,8 @@
         eLay (AS:v90-detail-layer-name code pageNo "END")
         tableLay (strcat "AUTO_SEC_" code "_ANOT_TABLA")
         oldTab (getvar "CTAB")
+        oldPPTarget *AS_PP_TARGET_LAYOUT*
+        oldPPScale *AS_PP_MAP_SCALE*
         minX (car (nth 1 firstItem)) maxX (car (nth 1 firstItem))
         minY (cadr (nth 1 firstItem)) maxY (cadr (nth 1 firstItem))
         freezeOK T thawOK T blankOK T drawOK nil)
@@ -15383,7 +15392,7 @@
               (setq scale (AS:pick-scale regW regH vpW vpH)
                     viewH (* vpH (/ scale 1000.0))
                     allAnn (AS:v90-map-annotation-layers code)
-                    allDetail (AS:v90-detail-layer-list code))
+                    allDetail (append (AS:v90-detail-layer-list code) (list dLay eLay)))
               (AS:ensure-layer-ex dLay 7 nil 1)
               (AS:ensure-layer-ex eLay 6 nil 1)
               (AS:clear-layer dLay) (AS:clear-layer eLay)
@@ -15398,14 +15407,18 @@
                 (progn
                   (setq tableResult (vl-catch-all-apply 'AS:pp-blank-table-viewport (list vpTabla)))
                   (if (vl-catch-all-error-p tableResult) (setq blankOK nil))))
-              (if (and (tblsearch "LAYER" tableLay)
-                       (not (AS:clear-layer-on-layout tableLay detailLay)))
-                (setq blankOK nil))
+              (if (tblsearch "LAYER" tableLay)
+                (progn
+                  (AS:clear-layer-on-layout tableLay detailLay)
+                  (if (ssget "_X" (list (cons 8 tableLay) (cons 410 detailLay)))
+                    (setq blankOK nil))))
               (if (and freezeOK thawOK blankOK)
                 (progn
                   (AS:set-vp-view vpMain (car center) (cadr center) viewH 'KEEP)
                   (setvar "CTAB" "Model")
+                  (setq *AS_PP_TARGET_LAYOUT* nil *AS_PP_MAP_SCALE* 1.0)
                   (setq drawOK (AS:v90-draw-zone-items items scale dLay eLay detailLay vpMain center))
+                  (setq *AS_PP_TARGET_LAYOUT* oldPPTarget *AS_PP_MAP_SCALE* oldPPScale)
                   (setvar "CTAB" detailLay) (command "_.PSPACE")
                   (if drawOK
                     (progn
