@@ -15265,17 +15265,21 @@
         tableLay (strcat "AUTO_SEC_" code "_ANOT_TABLA"))
   (if (tblsearch "LAYER" tableLay) (setq out (append out (list tableLay))))
   out)
-(defun AS:v90-vp-freeze-batched (vpEnt layers / batch item count result ok)
-  (setq batch nil count 0 ok T)
+(defun AS:v90-vp-freeze-batched (vpEnt layers / batch batchLen item test result ok)
+  ;; Agrupar por longitud del comando (no por numero fijo de capas):
+  ;; los nombres AUTO_SEC_* pueden superar 35 caracteres cada uno.
+  (setq batch nil batchLen 0 ok T)
   (foreach item layers
     (if (and item (/= item "") (tblsearch "LAYER" item))
       (progn
-        (setq batch (append batch (list item)) count (1+ count))
-        (if (>= count 12)
+        (setq test (+ batchLen (strlen item) (if batch 1 0)))
+        (if (and batch (> test 160))
           (progn
             (setq result (vl-catch-all-apply 'AS:vp-freeze-layers (list vpEnt batch)))
             (if (vl-catch-all-error-p result) (setq ok nil))
-            (setq batch nil count 0))))))
+            (setq batch nil batchLen 0)))
+        (setq batch (append batch (list item))
+              batchLen (+ batchLen (strlen item) (if (> (length batch) 1) 1 0))))))
   (if batch
     (progn
       (setq result (vl-catch-all-apply 'AS:vp-freeze-layers (list vpEnt batch)))
