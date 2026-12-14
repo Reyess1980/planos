@@ -10416,7 +10416,7 @@
   (AS:pp-place-label curr ang (itoa num) h lay haloLay pts r)
 )
 
-(defun AS:pp-distance (a b dist sc lay pts annH / dx dy len ux uy nx ny ang h str mid
+(defun AS:pp-distance-v87 (a b dist sc lay pts annH / dx dy len ux uy nx ny ang h str mid
                          dirs offs tang q box chosen dir off shift width)
   (setq dx (- (car b) (car a)) dy (- (cadr b) (cadr a))
         len (max 1e-9 (sqrt (+ (* dx dx) (* dy dy))))
@@ -13718,7 +13718,7 @@
   )
 )
 
-(defun AS:pp-distance (a b dist sc lay pts annH /
+(defun AS:pp-distance-v87 (a b dist sc lay pts annH /
                         dx dy len ux uy nx ny ang h str mid width dirs offs shifts
                         dir off shift q box chosen best bestScore score pad hh scales)
   ;; Cota paralela al lado, con busqueda local en ambos lados y desplazamiento
@@ -14778,7 +14778,7 @@
   )
 )
 
-(defun AS:pp-distance (a b dist sc lay pts annH /
+(defun AS:pp-distance-v87 (a b dist sc lay pts annH /
                         dx dy len ux uy nx ny ang h str mid width dirs offs shifts
                         scales chosen best bestScore score pad hh dir off shift q box)
   ;; Primera pasada de salida temprana. Mantiene exactamente el orden de
@@ -15009,10 +15009,11 @@
             "_A" (rtos (nth 2 m) 2 3) "_B" (rtos (nth 3 m) 2 3)
             "_S" (rtos (nth 4 m) 2 3))
     (strcat "N" (itoa (length pts)) "_H" (itoa h))))
-(defun AS:v90-distance-key (pts a b lay / idx pk pageText)
-  (setq idx (AS:v90-edge-index pts a b) pk (AS:v90-poly-key pts)
-        pageText (AS:digits-suffix-before lay (strlen lay)))
-  (strcat pk "_P" (if (/= pageText "") pageText "01") "_E" (itoa (1+ idx))))
+(defun AS:v90-distance-key (pts a b lay / idx pk)
+  ;; Un lado conserva el mismo ID en el FULLPP y en todos los paneles.
+  ;; No se usa el sufijo de layout: evita contar dos veces el mismo lado.
+  (setq idx (AS:v90-edge-index pts a b) pk (AS:v90-poly-key pts))
+  (strcat pk "_E" (itoa (1+ idx))))
 (defun AS:v90-record-omission (pts a b dist lay / key idx pk)
   (setq key (AS:v90-distance-key pts a b lay)
         idx (AS:v90-edge-index pts a b) pk (AS:v90-poly-key pts))
@@ -15157,7 +15158,7 @@
 
 ; Distancia: busca un emplazamiento cercano al lado; si no cabe >=1mm,
 ; crea un identificador invisible auditable y la recupera en Dxx.
-(defun AS:pp-distance (a b dist sc lay pts annH /
+(defun AS:v90-pp-distance-panel (a b dist sc lay pts annH /
                         dx dy len ux uy nx ny ang h str mid dirs offsets shifts
                         factors fi oi di factor off dir shift hh q box chosen key en minH
                         placeholderOK)
@@ -15205,6 +15206,16 @@
   en)
 
 ; v88: FULLPP global se omite en intersecciones multiples; el core separa cada una.
+
+(defun AS:pp-distance (a b dist sc lay pts annH)
+  ;; FULLPP no gigante dibuja una capa auxiliar ANOT_DIST que se congela
+  ;; en los viewports finales. Mantener ahi el algoritmo v87 evita registrar
+  ;; como omitidos lados que luego se anotan correctamente en DST_XX.
+  (if (and lay (wcmatch (strcase lay) "*_ANOT_DIST"))
+    (AS:pp-distance-v87 a b dist sc lay pts annH)
+    (AS:v90-pp-distance-panel a b dist sc lay pts annH))
+)
+
 (defun AS:generate-custom-fullpp (code sc polyLay hatchLay vertLay rBox rectLay /
                                   ss n)
   (setq *AS_V90_OMITTED_DISTANCES* nil *AS_V90_RECOVERED_DISTANCES* nil
