@@ -1,4 +1,11 @@
-; AUTO_SECTORES_LT2026_v91_STANDALONE_DISTANCIAS_DETALLES_FIX_ARGS.lsp
+; AUTO_SECTORES_LT2026_v92_STANDALONE_DISTANCIAS_DETALLES_FIX_COORD_HASH.lsp
+; REVISION v92 (2026-12-14):
+;   1) Hash de poligonal seguro para coordenadas UTM: mantiene el acumulador
+;      y las coordenadas cuantizadas dentro del rango entero de AutoLISP.
+;   2) Conserva la correccion v91 del octavo argumento markerR.
+;   3) Mantiene la recuperacion de distancias Dxx y el flujo independiente v90.
+; BASE: AUTO_SECTORES_LT2026_v91_STANDALONE_DISTANCIAS_DETALLES_FIX_ARGS.lsp
+; HISTORIAL v91:
 ; REVISION v91 (2026-12-14):
 ;   1) Corrige AS:pp-place-label: acepta el octavo argumento markerR enviado
 ;      por AS:pp-vertex; antes provocaba el error "too many arguments".
