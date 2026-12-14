@@ -15505,6 +15505,7 @@
     (if (not
           (and (= phCount 1) (= dtCount 1) recovered
                phEd (= (cdr (assoc 60 phEd)) 1)
+               (= (cdr (assoc 1 phEd)) expected)
                (= (strcase (cdr (assoc 8 phEd))) (strcase (nth 5 item)))
                (= (strcase (cdr (assoc 410 phEd))) "MODEL")
                dtEd (= (cdr (assoc 0 dtEd)) "TEXT")
@@ -15527,9 +15528,33 @@
     (princ "\n[v90 ERROR AUDITORIA] Exportacion bloqueada: lados sin recuperar o no imprimibles."))
   ok)
 
-(defun AS:v90-create-details (code sectorRec sheetLayouts / ok groups group i names
-                                  nm vps vpMain vpUbic layers dLay eLay status)
-  (setq ok T groups nil names nil i 1)
+
+(defun AS:v90-detail-vp-isolation-p (vpEnt code dLay eLay /
+                                      frozen expected own missing visibleBad lay up)
+  ;; Audita el override real de capas del viewport, no solo que VPLAYER no lanzara error.
+  (setq frozen (mapcar 'strcase (AS:vp-frozen-layer-names vpEnt))
+        own (mapcar 'strcase (list dLay eLay))
+        expected (append (AS:v90-map-annotation-layers code)
+                         (AS:v90-detail-layer-list code))
+        missing nil visibleBad nil)
+  (foreach lay expected
+    (setq up (strcase lay))
+    (if (and (tblsearch "LAYER" lay)
+             (not (member up own))
+             (not (member up frozen)))
+      (setq missing (cons lay missing))))
+  (foreach lay (list dLay eLay)
+    (if (or (not (tblsearch "LAYER" lay))
+            (not (AS:v90-layer-printable-p lay))
+            (member (strcase lay) frozen))
+      (setq visibleBad (cons lay visibleBad))))
+  (and (null missing) (null visibleBad))
+)
+
+(defun AS:v90-create-details (code sectorRec sheetLayouts /
+                                  ok groups group i names nm vps vpMain vpUbic
+                                  layers dLay eLay status oldTab)
+  (setq oldTab (getvar "CTAB") ok T groups nil names nil i 1)
   (AS:v90-delete-old-detail-layouts code)
   (setq groups (AS:v90-group-omissions))
   (if (> (length groups) 999) (setq ok nil))
@@ -15540,6 +15565,7 @@
         (setq ok nil)))
     (setq i (1+ i)))
   (setq layers (AS:v90-detail-layer-list code))
+  ;; Las hojas generales nunca deben mostrar anotaciones de detalle.
   (foreach nm sheetLayouts
     (if (not (AS:is-table-sheet nm))
       (progn
@@ -15549,23 +15575,32 @@
           (setq ok nil))
         (if (and vpUbic (not (AS:v90-vp-freeze-batched vpUbic layers)))
           (setq ok nil)))))
+  ;; En cada Dxx, todas las demas capas de anotacion quedan congeladas.
   (setq i 1)
   (foreach nm names
     (setvar "CTAB" nm) (command "_.PSPACE")
     (setq vps (AS:find-vps nm) vpMain (nth 0 vps) vpUbic (nth 1 vps)
           dLay (AS:v90-detail-layer-name code i "DST")
           eLay (AS:v90-detail-layer-name code i "END") status T)
-    (if (or (null vpMain) (not (AS:v90-vp-freeze-batched vpMain layers))
+    (if (or (null vpMain)
+            (not (AS:v90-vp-freeze-batched vpMain (AS:v90-map-annotation-layers code)))
+            (not (AS:v90-vp-freeze-batched vpMain layers))
             (not (AS:v90-thaw-checked vpMain (list dLay eLay))))
-      (setq status nil ok nil))
+      (setq status nil))
     (if (and vpUbic (not (AS:v90-vp-freeze-batched vpUbic layers)))
-      (setq status nil ok nil))
+      (setq status nil))
+    (if (and status (not (AS:v90-detail-vp-isolation-p vpMain code dLay eLay)))
+      (setq status nil))
+    (if (not status) (setq ok nil))
     (setq *AS_V90_VP_CHECKS*
       (vl-remove-if '(lambda (v) (= (strcase (car v)) (strcase nm))) *AS_V90_VP_CHECKS*))
     (setq *AS_V90_VP_CHECKS*
       (append *AS_V90_VP_CHECKS* (list (list nm dLay vpMain status))))
     (setq i (1+ i)))
-  (if (not (AS:v90-verify-detail-recovery (append sheetLayouts names))) (setq ok nil))
+  (if (not (AS:v90-verify-detail-recovery (append sheetLayouts names)))
+    (setq ok nil))
+  ;; No dejar AutoCAD situado en la ultima lamina Dxx al volver a AUTO_TODO.
+  (if (AS:layout-exists-p oldTab) (setvar "CTAB" oldTab))
   (if (and ok names)
     (progn
       (setq *AS_V90_DETAIL_LAYOUTS* names)
@@ -15575,7 +15610,8 @@
       (append sheetLayouts names))
     (if (and ok (null names))
       (progn (setq *AS_V90_DETAIL_LAYOUTS* nil) sheetLayouts)
-      nil)))
+      nil))
+)
 
 (defun AS:configure-split-layouts (code rec pBox polyLay hatchLay vertLay scaleDenom /
                                    sheetLayouts)
