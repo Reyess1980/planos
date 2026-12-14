@@ -15555,7 +15555,7 @@
   (if xitem (cdr xitem) nil))
 (defun AS:v90-verify-detail-recovery (sheetLayouts / item key ss i n en phCount dtCount
                                           phEnt dtEnt recovered layer layoutName vpEnt expected
-                                          vpOk phEd dtEd ok)
+                                          vpOk phEd dtEd ok r v)
   (setq ok (and (null *AS_V90_PLACEHOLDER_FAILURES*) (null *AS_V90_CREATION_FAILURES*)
                 (null *AS_V90_DETAIL_OVERLAPS*)
                 (= (length *AS_V90_RECOVERED_DISTANCES*) (length *AS_V90_OMITTED_DISTANCES*)))
